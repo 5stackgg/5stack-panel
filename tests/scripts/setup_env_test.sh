@@ -263,6 +263,37 @@ test_hasura_cors_includes_the_extra_cors_origins() {
         "HASURA_GRAPHQL_CORS_DOMAIN=https://panel.example.com, https://api.panel.example.com, https://a.trycloudflare.com, https://b.example.net"
 }
 
+test_hasura_cors_includes_the_discord_activity_origin() {
+    make_panel
+    set_env overlays/config/api-config.env WEB_DOMAIN panel.example.com
+    set_env overlays/config/api-config.env API_DOMAIN api.panel.example.com
+    set_env overlays/local-secrets/discord-secrets.env DISCORD_CLIENT_ID 100000000000000002
+    run_setup_env
+    assert_eq "$(env_lines overlays/config/api-config.env HASURA_GRAPHQL_CORS_DOMAIN)" \
+        "HASURA_GRAPHQL_CORS_DOMAIN=https://panel.example.com, https://api.panel.example.com, https://100000000000000002.discordsays.com"
+}
+
+test_hasura_cors_includes_the_discord_activity_origin_once() {
+    make_panel
+    set_env overlays/config/api-config.env WEB_DOMAIN panel.example.com
+    set_env overlays/config/api-config.env API_DOMAIN api.panel.example.com
+    printf 'EXTRA_CORS_ORIGINS=https://100000000000000002.discordsays.com\n' >>"$PANEL/overlays/config/api-config.env"
+    set_env overlays/local-secrets/discord-secrets.env DISCORD_CLIENT_ID 100000000000000002
+    run_setup_env
+    assert_eq "$(env_lines overlays/config/api-config.env HASURA_GRAPHQL_CORS_DOMAIN)" \
+        "HASURA_GRAPHQL_CORS_DOMAIN=https://panel.example.com, https://api.panel.example.com, https://100000000000000002.discordsays.com"
+}
+
+test_hasura_cors_skips_a_discord_client_id_that_is_not_digits() {
+    make_panel
+    set_env overlays/config/api-config.env WEB_DOMAIN panel.example.com
+    set_env overlays/config/api-config.env API_DOMAIN api.panel.example.com
+    set_env overlays/local-secrets/discord-secrets.env DISCORD_CLIENT_ID "evil.example.com/x"
+    run_setup_env
+    assert_eq "$(env_lines overlays/config/api-config.env HASURA_GRAPHQL_CORS_DOMAIN)" \
+        "HASURA_GRAPHQL_CORS_DOMAIN=https://panel.example.com, https://api.panel.example.com"
+}
+
 # dev.sh derives the same line into the committed dev config; a hand edit to
 # either key there would otherwise drift from what it writes.
 test_the_dev_configs_hasura_cors_is_what_dev_sh_derives() {

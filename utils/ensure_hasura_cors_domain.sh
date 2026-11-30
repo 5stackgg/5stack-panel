@@ -7,11 +7,14 @@
 # under /huds open their own subscriptions) and whatever EXTRA_CORS_ORIGINS
 # names for the api. All three are read from the env file written to, so it
 # follows the domains on every run, for the panel's config and dev's alike.
+# An optional second env file holds DISCORD_CLIENT_ID: the Discord Activity
+# runs on https://<client id>.discordsays.com and subscribes from there.
 #
 # Needs cookie_host from ensure_auth_cookie_domain.sh.
 ensure_hasura_cors_domain_in_env_file() {
-    local env_file=$1
-    local web api extra origin origins
+    local env_file=$1 discord_file=${2:-}
+    local web api extra origin origins client_id
+    local -a extra_origins=()
 
     if [ ! -f "$env_file" ]; then
         return
@@ -31,8 +34,23 @@ ensure_hasura_cors_domain_in_env_file() {
     for origin in $extra; do
         origin=$(printf '%s' "$origin" | tr -d '[:space:]')
         if [ -n "$origin" ]; then
-            origins="$origins, $origin"
+            extra_origins+=("$origin")
         fi
+    done
+    unset IFS
+
+    if [ -n "$discord_file" ]; then
+        client_id=$(env_file_value "$discord_file" DISCORD_CLIENT_ID)
+        if [[ "$client_id" =~ ^[0-9]+$ ]]; then
+            extra_origins+=("https://$client_id.discordsays.com")
+        fi
+    fi
+
+    for origin in "${extra_origins[@]}"; do
+        case ", $origins, " in
+            *", $origin, "*) ;;
+            *) origins="$origins, $origin" ;;
+        esac
     done
 
     update_env_var "$env_file" "HASURA_GRAPHQL_CORS_DOMAIN" "$origins"

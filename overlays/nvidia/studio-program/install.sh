@@ -2,7 +2,9 @@
 # Runs in a privileged init container with the host's PID namespace. Its
 # termination message is what the api reads before it schedules a program on
 # this node: "seccomp=installed apparmor=loaded|unavailable|absent", then the
-# host's restrict_userns and restrict_unconfined sysctls (or absent).
+# host's restrict_userns and restrict_unconfined sysctls (or absent), then,
+# where the host has DRM render nodes, render_gid: their groups, which an AMD
+# program's publisher joins to open its GPU.
 # Hosts that restrict unprivileged user namespaces (Ubuntu 23.10+) need the
 # userns rule, which only an AppArmor 4 parser takes; a 3.0 parser, as on
 # Ubuntu 22.04 even with an HWE kernel that has the sysctl, rejects it and
@@ -38,5 +40,7 @@ restriction() {
     host cat "$ROOT/proc/sys/kernel/apparmor_restrict_unprivileged_$1" 2>/dev/null || echo absent
 }
 
-echo "seccomp=installed apparmor=${apparmor} restrict_userns=$(restriction userns) restrict_unconfined=$(restriction unconfined)" |
+render_gid="$(host sh -c "stat -c %g '$ROOT'/dev/dri/renderD* 2>/dev/null" | sort -un | tr '\n' ',')"
+
+echo "seccomp=installed apparmor=${apparmor} restrict_userns=$(restriction userns) restrict_unconfined=$(restriction unconfined)${render_gid:+ render_gid=${render_gid%,}}" |
     tee "${TERMINATION_LOG:-/dev/termination-log}"

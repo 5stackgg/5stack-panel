@@ -85,13 +85,18 @@ assert len(dns) == 1, dns
 ' || fail "the studio-program NetworkPolicy is wrong"
 }
 
-test_the_profiles_daemonset_runs_on_nvidia_nodes() {
+test_the_profiles_daemonset_runs_on_nvidia_and_amd_gpu_nodes() {
     render "$TEST_ROOT/overlays/nvidia"
     query '
 [ds] = [i for i in items if i["kind"] == "DaemonSet" and i["metadata"]["name"] == "studio-program-profiles"]
 spec = ds["spec"]["template"]["spec"]
 assert ds["metadata"]["namespace"] == "5stack"
-assert spec["nodeSelector"] == {"nvidia-gpu": "true"}, spec["nodeSelector"]
+assert "nodeSelector" not in spec, spec["nodeSelector"]
+terms = spec["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
+assert terms == [
+    {"matchExpressions": [{"key": "nvidia-gpu", "operator": "In", "values": ["true"]}]},
+    {"matchExpressions": [{"key": "5stack-gpu-vendor", "operator": "In", "values": ["amd"]}]},
+], terms
 assert spec["automountServiceAccountToken"] is False
 [install] = spec["initContainers"]
 assert install["securityContext"] == {"privileged": True}
@@ -183,6 +188,16 @@ test_install_loads_the_userns_rule_where_the_parser_knows_abi_4() {
     assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=loaded restrict_userns=1 restrict_unconfined=absent"
     cmp -s "$PROGRAM/apparmor" "$HOST/etc/apparmor.d/5stack-studio-program" || fail "the profile was not installed as is"
     assert_eq "$(cat "$WORK_DIR/parser-calls")" "-r -W $HOST/etc/apparmor.d/5stack-studio-program"
+}
+
+test_install_reports_the_groups_of_the_hosts_render_nodes() {
+    fake_host
+    mkdir -p "$HOST/dev/dri"
+    : >"$HOST/dev/dri/renderD128"
+    : >"$HOST/dev/dri/renderD129"
+    : >"$HOST/dev/dri/card1"
+    install_profiles
+    assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=absent restrict_userns=absent restrict_unconfined=absent render_gid=$(id -g)"
 }
 
 # Ubuntu 26.04 restricts unconfined processes too; the api's pod spec

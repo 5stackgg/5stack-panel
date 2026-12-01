@@ -8,7 +8,8 @@
 # names for the api. All three are read from the env file written to, so it
 # follows the domains on every run, for the panel's config and dev's alike.
 # An optional second env file holds DISCORD_CLIENT_ID: the Discord Activity
-# runs on https://<client id>.discordsays.com and subscribes from there.
+# runs on https://<client id>.discordsays.com and subscribes from there. With
+# Vault that file holds a placeholder, so the id comes from the cluster.
 #
 # Needs cookie_host from ensure_auth_cookie_domain.sh.
 ensure_hasura_cors_domain_in_env_file() {
@@ -41,6 +42,9 @@ ensure_hasura_cors_domain_in_env_file() {
 
     if [ -n "$discord_file" ]; then
         client_id=$(env_file_value "$discord_file" DISCORD_CLIENT_ID)
+        if ! [[ "$client_id" =~ ^[0-9]+$ ]]; then
+            client_id=$(cluster_discord_client_id)
+        fi
         if [[ "$client_id" =~ ^[0-9]+$ ]]; then
             extra_origins+=("https://$client_id.discordsays.com")
         fi
@@ -54,6 +58,14 @@ ensure_hasura_cors_domain_in_env_file() {
     done
 
     update_env_var "$env_file" "HASURA_GRAPHQL_CORS_DOMAIN" "$origins"
+}
+
+cluster_discord_client_id() {
+    if ! command -v kubectl >/dev/null 2>&1; then
+        return
+    fi
+    kubectl --kubeconfig="$KUBECONFIG" --request-timeout=10s -n 5stack get secret discord-secrets \
+        -o 'jsonpath={.data.DISCORD_CLIENT_ID}' 2>/dev/null | base64 --decode 2>/dev/null
 }
 
 env_file_value() {

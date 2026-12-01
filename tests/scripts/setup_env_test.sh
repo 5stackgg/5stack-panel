@@ -263,14 +263,82 @@ test_hasura_cors_includes_the_extra_cors_origins() {
         "HASURA_GRAPHQL_CORS_DOMAIN=https://panel.example.com, https://api.panel.example.com, https://a.trycloudflare.com, https://b.example.net"
 }
 
+# A kubectl for a cluster whose discord-secrets Secret holds
+# $CLUSTER_DISCORD_CLIENT_ID. Unset, the Secret isn't there yet; CLUSTER=none
+# means there is no cluster to ask. Calls go to $WORK_DIR/kubectl-calls.
+stub_kubectl() {
+    mkdir -p "$WORK_DIR/bin"
+    cat >"$WORK_DIR/bin/kubectl" <<'EOF'
+#!/bin/bash
+echo "$*" >>"$WORK_DIR/kubectl-calls"
+if [ "${CLUSTER:-}" = none ]; then
+    echo "The connection to the server localhost:8080 was refused" >&2
+    exit 1
+fi
+case " $* " in
+    *" -n 5stack get secret discord-secrets -o jsonpath={.data.DISCORD_CLIENT_ID} "*)
+        if [ -z "${CLUSTER_DISCORD_CLIENT_ID:-}" ]; then
+            echo 'Error from server (NotFound): secrets "discord-secrets" not found' >&2
+            exit 1
+        fi
+        printf '%s' "$CLUSTER_DISCORD_CLIENT_ID" | base64
+        ;;
+    *) exit 1 ;;
+esac
+EOF
+    chmod +x "$WORK_DIR/bin/kubectl"
+    export PATH="$WORK_DIR/bin:$PATH"
+}
+
 test_hasura_cors_includes_the_discord_activity_origin() {
     make_panel
+    stub_kubectl
+    export CLUSTER_DISCORD_CLIENT_ID=100000000000000009
     set_env overlays/config/api-config.env WEB_DOMAIN panel.example.com
     set_env overlays/config/api-config.env API_DOMAIN api.panel.example.com
     set_env overlays/local-secrets/discord-secrets.env DISCORD_CLIENT_ID 100000000000000002
     run_setup_env
     assert_eq "$(env_lines overlays/config/api-config.env HASURA_GRAPHQL_CORS_DOMAIN)" \
         "HASURA_GRAPHQL_CORS_DOMAIN=https://panel.example.com, https://api.panel.example.com, https://100000000000000002.discordsays.com"
+    assert_not_contains "$(cat "$WORK_DIR/kubectl-calls" 2>/dev/null)" "discord-secrets"
+}
+
+test_hasura_cors_reads_the_discord_client_id_from_the_cluster_under_vault() {
+    make_panel
+    stub_kubectl
+    export CLUSTER_DISCORD_CLIENT_ID=100000000000000002
+    set_env overlays/config/api-config.env WEB_DOMAIN panel.example.com
+    set_env overlays/config/api-config.env API_DOMAIN api.panel.example.com
+    set_env overlays/local-secrets/discord-secrets.env DISCORD_CLIENT_ID VAULT
+    run_setup_env
+    assert_eq "$(env_lines overlays/config/api-config.env HASURA_GRAPHQL_CORS_DOMAIN)" \
+        "HASURA_GRAPHQL_CORS_DOMAIN=https://panel.example.com, https://api.panel.example.com, https://100000000000000002.discordsays.com"
+}
+
+test_hasura_cors_adds_nothing_under_vault_before_the_discord_secret_exists() {
+    make_panel
+    stub_kubectl
+    set_env overlays/config/api-config.env WEB_DOMAIN panel.example.com
+    set_env overlays/config/api-config.env API_DOMAIN api.panel.example.com
+    set_env overlays/local-secrets/discord-secrets.env DISCORD_CLIENT_ID VAULT
+    run_setup_env
+    assert_eq "$(env_lines overlays/config/api-config.env HASURA_GRAPHQL_CORS_DOMAIN)" \
+        "HASURA_GRAPHQL_CORS_DOMAIN=https://panel.example.com, https://api.panel.example.com"
+    assert_contains "$(cat "$WORK_DIR/kubectl-calls" 2>/dev/null)" "get secret discord-secrets"
+    assert_not_contains "$(cat "$WORK_DIR/setup-output")" "NotFound"
+}
+
+test_hasura_cors_adds_nothing_under_vault_without_a_cluster() {
+    make_panel
+    stub_kubectl
+    export CLUSTER=none
+    set_env overlays/config/api-config.env WEB_DOMAIN panel.example.com
+    set_env overlays/config/api-config.env API_DOMAIN api.panel.example.com
+    set_env overlays/local-secrets/discord-secrets.env DISCORD_CLIENT_ID VAULT
+    run_setup_env
+    assert_eq "$(env_lines overlays/config/api-config.env HASURA_GRAPHQL_CORS_DOMAIN)" \
+        "HASURA_GRAPHQL_CORS_DOMAIN=https://panel.example.com, https://api.panel.example.com"
+    assert_not_contains "$(cat "$WORK_DIR/setup-output")" "refused"
 }
 
 test_hasura_cors_includes_the_discord_activity_origin_once() {
@@ -286,6 +354,8 @@ test_hasura_cors_includes_the_discord_activity_origin_once() {
 
 test_hasura_cors_skips_a_discord_client_id_that_is_not_digits() {
     make_panel
+    stub_kubectl
+    export CLUSTER_DISCORD_CLIENT_ID="evil.example.com/x"
     set_env overlays/config/api-config.env WEB_DOMAIN panel.example.com
     set_env overlays/config/api-config.env API_DOMAIN api.panel.example.com
     set_env overlays/local-secrets/discord-secrets.env DISCORD_CLIENT_ID "evil.example.com/x"

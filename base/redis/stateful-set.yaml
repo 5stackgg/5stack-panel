@@ -29,7 +29,7 @@ spec:
                   - "true"
       containers:
       - name: redis
-        image: redis:8.10.3-alpine@sha256:896f241f438ab6a210cfb24f573b84bea721a4cbe67f1b4fd07eb638b3b02a7b
+        image: redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
         resources:
           requests:
             memory: "128Mi"

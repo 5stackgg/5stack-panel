@@ -109,6 +109,18 @@ rules:
       - watch
       - patch
       - delete
+  # The node connectors restart one node at a time after a release install.
+  - apiGroups:
+      - 'apps'
+    resources:
+      - daemonsets
+    resourceNames:
+      - game-server-node-connector
+      - game-server-node-connector-nvidia
+      - game-server-node-connector-nvidia-fallback
+    verbs:
+      - get
+      - patch
   - apiGroups:
       - ''
     resources:

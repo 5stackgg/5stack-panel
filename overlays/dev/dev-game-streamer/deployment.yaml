@@ -33,7 +33,6 @@ spec:
             privileged: true
           command: ["sleep", "infinity"]
           ports:
-            - { name: openhud, containerPort: 1349 }
             - { name: spec, containerPort: 1350 }
           env:
             - name: MEDIAMTX_STREAMER_PASSWORD
@@ -71,5 +70,4 @@ spec:
   selector:
     app: dev-game-streamer
   ports:
-    - { name: openhud, port: 1349, targetPort: openhud }
-    - { name: spec,    port: 1350, targetPort: spec }
+    - { name: spec, port: 1350, targetPort: spec }

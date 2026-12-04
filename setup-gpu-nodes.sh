@@ -1,11 +1,11 @@
 #!/bin/bash
 
-# Sets up GPU nodes: prompts for the GPU vendor and which cluster nodes have
-# GPUs, labels them (`nvidia-gpu=true` for NVIDIA, `5stack-gpu-vendor=amd` for
-# AMD, plus `5stack-gpu-integrated=true` on an AMD APU), and runs update.sh,
-# which deploys the NVIDIA device plugin once GPU_VENDOR=nvidia. Render pods for
-# live streams, demo playback and highlights are spawned by the 5stack API on
-# nodes carrying those labels.
+# Sets up GPU nodes: prompts for which cluster nodes have GPUs and which brand
+# each one has, labels them (`nvidia-gpu=true` for NVIDIA, `5stack-gpu-vendor=amd`
+# for AMD, plus `5stack-gpu-integrated=true` on an AMD APU), and runs update.sh.
+# One panel can mix NVIDIA and AMD nodes. Render pods for live streams, demo
+# playback and highlights are spawned by the 5stack API on nodes carrying those
+# labels.
 #
 # Intel (issue #468) is tracked but not yet supported.
 
@@ -13,34 +13,8 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$REPO_DIR/utils/utils.sh" "$@"
 source "$REPO_DIR/utils/gpu_nodes.sh"
 
-PREVIOUS_GPU_VENDOR="${GPU_VENDOR:-}"
 PREVIOUS_GPU_NODES="${GPU_NODES:-}"
 PREVIOUS_GPU_INTEGRATED_NODES="${GPU_INTEGRATED_NODES:-}"
-
-case "$PREVIOUS_GPU_VENDOR" in
-    nvidia) DEFAULT_VENDOR_CHOICE=1 ;;
-    amd)    DEFAULT_VENDOR_CHOICE=2 ;;
-    intel)  DEFAULT_VENDOR_CHOICE=3 ;;
-    *)      DEFAULT_VENDOR_CHOICE=1 ;;
-esac
-
-interactive_menu VENDOR_INDEX \
-    "Which GPU vendor do your GPU nodes use?" \
-    $((DEFAULT_VENDOR_CHOICE - 1)) \
-    "NVIDIA" \
-    "AMD" \
-    "Intel (not yet supported)"
-
-case "$VENDOR_INDEX" in
-    0) GPU_VENDOR=nvidia ;;
-    1) GPU_VENDOR=amd ;;
-    2)
-        err "Intel GPUs are not supported yet."
-        err "  Tracking issue: https://github.com/5stackgg/5stack-panel/issues/468"
-        err "  Docs:           https://docs.5stack.gg/servers/gpu-nodes/intel"
-        exit 1
-        ;;
-esac
 
 step "Discovering cluster nodes"
 ALL_NODES=$(kubectl --kubeconfig=$KUBECONFIG get nodes -o jsonpath='{.items[*].metadata.name}')
@@ -65,19 +39,41 @@ for node in $GPU_NODES; do
     fi
 done
 
+GPU_AMD_NODES=""
+for node in $GPU_NODES; do
+    DEFAULT_VENDOR_INDEX=0
+    if [ "$(gpu_node_vendor "$node")" = "amd" ]; then
+        DEFAULT_VENDOR_INDEX=1
+    fi
+    interactive_menu VENDOR_INDEX \
+        "Which GPU vendor does $node use?" \
+        "$DEFAULT_VENDOR_INDEX" \
+        "NVIDIA" \
+        "AMD" \
+        "Intel (not yet supported)"
+    case "$VENDOR_INDEX" in
+        1) GPU_AMD_NODES="${GPU_AMD_NODES:+$GPU_AMD_NODES }$node" ;;
+        2)
+            err "Intel GPUs are not supported yet."
+            err "  Tracking issue: https://github.com/5stackgg/5stack-panel/issues/468"
+            err "  Docs:           https://docs.5stack.gg/servers/gpu-nodes/intel"
+            exit 1
+            ;;
+    esac
+done
+
 GPU_INTEGRATED_NODES=""
-if [ "$GPU_VENDOR" = "amd" ] && [ -n "$GPU_NODES" ]; then
-    read -r -a GPU_NODES_ARR <<<"$GPU_NODES"
+if [ -n "$GPU_AMD_NODES" ]; then
+    read -r -a GPU_AMD_NODES_ARR <<<"$GPU_AMD_NODES"
     interactive_checklist GPU_INTEGRATED_NODES \
-        "Select nodes that should use the GPU integrated into their CPU (APU) instead of a discrete card. Leave nodes with a discrete Radeon card unticked:" \
+        "Select AMD nodes that should use the GPU integrated into their CPU (APU) instead of a discrete card. Leave nodes with a discrete Radeon card unticked:" \
         "$PREVIOUS_GPU_INTEGRATED_NODES" \
-        "${GPU_NODES_ARR[@]}"
+        "${GPU_AMD_NODES_ARR[@]}"
 fi
 
 step "Labeling GPU nodes"
-label_gpu_nodes "$GPU_VENDOR" "$ALL_NODES" "$GPU_NODES" "$PREVIOUS_GPU_NODES" "$GPU_INTEGRATED_NODES" || exit 1
+label_gpu_nodes "$ALL_NODES" "$GPU_NODES" "$PREVIOUS_GPU_NODES" "$GPU_AMD_NODES" "$GPU_INTEGRATED_NODES" || exit 1
 
-update_env_var ".5stack-env.config" "GPU_VENDOR" "$GPU_VENDOR"
 update_env_var ".5stack-env.config" "GPU_NODES" "\"$GPU_NODES\""
 update_env_var ".5stack-env.config" "GPU_INTEGRATED_NODES" "\"$GPU_INTEGRATED_NODES\""
 
@@ -118,7 +114,7 @@ if [ "$STEAM_PASSWORD_CURRENT" != "$(grep -h "^STEAM_PASSWORD=" "$STEAM_SECRETS_
 fi
 
 # Always asked, with the current value as the default -- the same shape as the
-# GPU vendor and node prompts above, where re-running this script is how you
+# GPU node and vendor prompts above, where re-running this script is how you
 # change an answer.
 #
 # This used to be guarded by `[ "$GAME_STREAM_DOMAIN" = "hls.example.com" ]`,

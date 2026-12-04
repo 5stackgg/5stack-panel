@@ -2,13 +2,13 @@
 
 A GPU node renders demos, highlights and clips. It can be a dedicated machine,
 a VM with the GPU passed through, or a Proxmox LXC container. NVIDIA and AMD
-GPUs are both supported, one vendor per panel (`GPU_VENDOR`).
+GPUs are both supported, and one panel can mix NVIDIA and AMD nodes.
 
 | Script | Runs on | Does |
 | --- | --- | --- |
 | `gpu-node-check.sh` | the GPU node | checks the driver, firmware, container runtime, CPU governor, disk and k3s version; `--apply` fixes what it safely can |
 | `proxmox-gpu-lxc.sh CTID` | the Proxmox host | checks the host driver and kernel modules and the container's settings; `--apply` writes them |
-| `setup-gpu-nodes.sh` | the panel | labels the GPU nodes for the panel's vendor and turns that vendor's support on |
+| `setup-gpu-nodes.sh` | the panel | labels each GPU node for its own vendor |
 
 The two check scripts only report unless you pass `--apply`, and exit 1 while
 something still fails. None of these scripts change the GPU's power or clock
@@ -58,8 +58,7 @@ curl -fsSLO https://raw.githubusercontent.com/5stackgg/5stack-panel/main/gpu-nod
 4. Turn it on: on the panel's **GPU Nodes** page, pick **Use for Streaming and
    Clips** on the node's card under **Found on your nodes**, then **Use It** (for an
    AMD APU, tick **Built into the processor** in that confirm). From the terminal of a panel that runs the
-   5Stack service: `sudo 5stack gpu use <node>`. All GPU nodes of a panel use
-   the same vendor.
+   5Stack service: `sudo 5stack gpu use <node>`.
 
    Only a panel installed from a git checkout without the 5Stack service runs
    `./setup-gpu-nodes.sh`, from an up-to-date checkout (`git pull` first). On a

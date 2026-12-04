@@ -40,6 +40,18 @@ test_an_nvidia_node_drops_the_amd_labels() {
     assert_eq "$(labels)" "gpu-1 5stack-game-streamer=true nvidia-gpu=true 5stack-gpu-vendor- 5stack-gpu-integrated- --overwrite"
 }
 
+test_nvidia_and_amd_nodes_each_get_their_own_brand() {
+    run_label_gpu_nodes nvidia "gpu-1 gpu-2 apu-3" "gpu-1 gpu-2 apu-3" "" "apu-3" "gpu-2 apu-3"
+    assert_eq "$(labels)" "gpu-1 5stack-game-streamer=true nvidia-gpu=true 5stack-gpu-vendor- 5stack-gpu-integrated- --overwrite
+gpu-2 5stack-game-streamer=true 5stack-gpu-vendor=amd nvidia-gpu- 5stack-gpu-integrated- --overwrite
+apu-3 5stack-game-streamer=true 5stack-gpu-vendor=amd 5stack-gpu-integrated=true nvidia-gpu- --overwrite"
+}
+
+test_built_in_graphics_never_reach_an_nvidia_node() {
+    run_label_gpu_nodes nvidia "gpu-1 gpu-2" "gpu-1 gpu-2" "" "gpu-1" "gpu-2"
+    assert_contains "$(labels)" "gpu-1 5stack-game-streamer=true nvidia-gpu=true 5stack-gpu-vendor- 5stack-gpu-integrated- --overwrite"
+}
+
 test_a_deselected_node_loses_every_gpu_label() {
     run_label_gpu_nodes amd "gpu-1 gpu-2" "gpu-1" "gpu-1 gpu-2" ""
     assert_contains "$(labels)" "gpu-2 nvidia-gpu- 5stack-gpu-vendor- 5stack-gpu-integrated- 5stack-game-streamer-"

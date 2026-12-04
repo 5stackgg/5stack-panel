@@ -1,12 +1,13 @@
 #!/bin/bash
 
+# amd_nodes: GPU nodes with an AMD card when the rest are the vendor's.
 label_gpu_nodes() {
-    local vendor="$1" all_nodes="$2" gpu_nodes="$3" previous_nodes="$4" integrated_nodes="$5"
+    local vendor="$1" all_nodes="$2" gpu_nodes="$3" previous_nodes="$4" integrated_nodes="$5" amd_nodes="${6:-}"
     local node add remove output
     for node in $all_nodes; do
         if [[ " $gpu_nodes " == *" $node "* ]]; then
             add=(5stack-game-streamer=true)
-            if [ "$vendor" = "amd" ]; then
+            if [ "$vendor" = "amd" ] || [[ " $amd_nodes " == *" $node "* ]]; then
                 add+=(5stack-gpu-vendor=amd)
                 # The API and the connector keep a node that still has nvidia-gpu on the NVIDIA path.
                 remove=(nvidia-gpu-)

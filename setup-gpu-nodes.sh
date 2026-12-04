@@ -100,10 +100,7 @@ if [ -n "$GPU_AMD_NODES" ]; then
 fi
 
 if [ "$GPU_VENDOR" = "both" ]; then
-    GPU_VENDOR=nvidia
-    if [ -n "$GPU_AMD_NODES" ] && [ "${#GPU_AMD_NODES_ARR[@]}" -eq "${#GPU_NODES_ARR[@]}" ]; then
-        GPU_VENDOR=amd
-    fi
+    GPU_VENDOR="$(gpu_env_vendor "$GPU_NODES" "$GPU_AMD_NODES")"
 fi
 
 step "Labeling GPU nodes"

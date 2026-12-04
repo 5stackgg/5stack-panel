@@ -52,6 +52,24 @@ test_built_in_graphics_never_reach_an_nvidia_node() {
     assert_contains "$(labels)" "gpu-1 5stack-game-streamer=true nvidia-gpu=true 5stack-gpu-vendor- 5stack-gpu-integrated- --overwrite"
 }
 
+env_vendor() {
+    (
+        # shellcheck source=utils/gpu_nodes.sh
+        source "$TEST_ROOT/utils/gpu_nodes.sh"
+        gpu_env_vendor "$@"
+    )
+}
+
+test_both_brands_saves_nvidia_so_the_nvidia_plugin_stays() {
+    assert_eq "$(env_vendor "gpu-1 apu-2" "apu-2")" "nvidia"
+    assert_eq "$(env_vendor "gpu-10" "gpu-1")" "nvidia"
+}
+
+test_both_brands_saves_amd_only_when_every_node_is_amd() {
+    assert_eq "$(env_vendor "apu-1 gpu-2" "gpu-2 apu-1")" "amd"
+    assert_eq "$(env_vendor "" "")" "nvidia"
+}
+
 test_a_deselected_node_loses_every_gpu_label() {
     run_label_gpu_nodes amd "gpu-1 gpu-2" "gpu-1" "gpu-1 gpu-2" ""
     assert_contains "$(labels)" "gpu-2 nvidia-gpu- 5stack-gpu-vendor- 5stack-gpu-integrated- 5stack-game-streamer-"

@@ -31,3 +31,20 @@ label_gpu_nodes() {
         fi
     done
 }
+
+# The panel installs the NVIDIA device plugin only when GPU_VENDOR is nvidia, so
+# a panel with any NVIDIA node saves nvidia, and amd only when every node is AMD.
+gpu_env_vendor() {
+    local gpu_nodes="$1" amd_nodes="$2" node
+    for node in $gpu_nodes; do
+        if [[ " $amd_nodes " != *" $node "* ]]; then
+            echo nvidia
+            return
+        fi
+    done
+    if [ -n "$gpu_nodes" ]; then
+        echo amd
+    else
+        echo nvidia
+    fi
+}

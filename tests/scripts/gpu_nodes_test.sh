@@ -53,11 +53,7 @@ test_built_in_graphics_never_reach_an_nvidia_node() {
 }
 
 env_vendor() {
-    (
-        # shellcheck source=utils/gpu_nodes.sh
-        source "$TEST_ROOT/utils/gpu_nodes.sh"
-        gpu_env_vendor "$@"
-    )
+    bash -c 'source "$1" && shift && gpu_env_vendor "$@"' _ "$TEST_ROOT/utils/gpu_nodes.sh" "$@"
 }
 
 test_both_brands_saves_nvidia_so_the_nvidia_plugin_stays() {

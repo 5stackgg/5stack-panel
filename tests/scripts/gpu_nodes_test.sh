@@ -5,15 +5,19 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 STUB_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/stub" && pwd)"
 
-label_gpu_nodes_in_stub() {
+in_stub() {
     (
         export PATH="$STUB_BIN:$PATH" KUBECONFIG=/dev/null
         # shellcheck source=utils/colors.sh
         source "$TEST_ROOT/utils/colors.sh"
         # shellcheck source=utils/gpu_nodes.sh
         source "$TEST_ROOT/utils/gpu_nodes.sh"
-        label_gpu_nodes "$@"
-    ) >"$WORK_DIR/output" 2>&1
+        "$@"
+    )
+}
+
+label_gpu_nodes_in_stub() {
+    in_stub label_gpu_nodes "$@" >"$WORK_DIR/output" 2>&1
 }
 
 run_label_gpu_nodes() {
@@ -78,12 +82,7 @@ test_integrated_graphics_on_an_nvidia_node_is_not_labelled() {
 }
 
 vendor_of() {
-    (
-        export PATH="$STUB_BIN:$PATH" KUBECONFIG=/dev/null
-        # shellcheck source=utils/gpu_nodes.sh
-        source "$TEST_ROOT/utils/gpu_nodes.sh"
-        gpu_node_vendor "$1"
-    )
+    in_stub gpu_node_vendor "$1"
 }
 
 test_a_node_labelled_nvidia_reads_as_nvidia() {

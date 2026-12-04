@@ -21,7 +21,7 @@ make_panel() {
 write() {
     (
         # shellcheck disable=SC2030 # only write_overlays reads it
-        export PANEL_DIR="$PANEL" TURN_DOMAIN=turn.example.gg GPU_VENDOR=nvidia AI_ENABLED=true
+        export PANEL_DIR="$PANEL" TURN_DOMAIN=turn.example.gg AI_ENABLED=true
         # shellcheck source=utils/write_overlays.sh
         source "$PANEL/utils/write_overlays.sh"
         write_overlays

@@ -43,7 +43,7 @@ s3_storage_is_builtin() {
 
 # Writes overlays/{vault,local-secrets}-{http,https}, of which update.sh applies
 # the one REVERSE_PROXY and VAULT_MANAGER select. Reads TURN_DOMAIN,
-# GPU_VENDOR, AI_ENABLED and HASURA_REPLICAS, and S3_ENDPOINT from
+# AI_ENABLED and HASURA_REPLICAS, and S3_ENDPOINT from
 # overlays/config/s3-config.env.
 write_overlays() {
     local BASE PROTOCOL OVERLAY STREAMING_RESOURCES AI_RESOURCES HASURA_REPLICAS_ENTRY STORAGE_COMPONENTS
@@ -73,10 +73,10 @@ write_overlays() {
         for PROTOCOL in "http" "https"; do
             OVERLAY="$PANEL_DIR/overlays/${BASE}-${PROTOCOL}"
             mkdir -p "$OVERLAY"
-            # MediaMTX is a WebRTC relay, not an encoder, and it now also carries
-            # player cameras — which have nothing to do with GPU game streaming.
-            # Only the nvidia device plugin stays GPU-gated.
-            STREAMING_RESOURCES="$(if [[ "$PROTOCOL" == "https" ]]; then echo "- ../mediamtx-https"; else echo "- ../mediamtx"; fi)"
+            # Every NVIDIA object selects nvidia-gpu=true nodes, so a panel with
+            # AMD or no GPU nodes runs none of it, and one can mix both brands.
+            STREAMING_RESOURCES="- ../nvidia
+$(if [[ "$PROTOCOL" == "https" ]]; then echo "- ../mediamtx-https"; else echo "- ../mediamtx"; fi)"
             # The TURN relay is opt-in and most installs never need one: WebRTC
             # connects directly for the large majority of players, and STUN covers
             # most of the rest. Deployed only once TURN_DOMAIN is set, so nobody
@@ -86,10 +86,6 @@ write_overlays() {
             if [ -n "$TURN_DOMAIN" ]; then
                 STREAMING_RESOURCES="$STREAMING_RESOURCES
 - ../coturn"
-            fi
-            if [ "$GPU_VENDOR" = "nvidia" ]; then
-                STREAMING_RESOURCES="- ../nvidia
-$STREAMING_RESOURCES"
             fi
             # Rokkan, the AI service, is 5Stack's own and its image is private.
             # Vault only: its secrets and the image pull secret are ExternalSecrets.

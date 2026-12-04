@@ -116,6 +116,11 @@ case "$args" in
         fi
         cat "$port_file"
         ;;
+    *" get node "*)
+        node="$(printf '%s' "$args" | sed -n 's/.* get node \([^ ]*\).*/\1/p')"
+        [ -f "$WORK_DIR/labels-$node" ] || exit 1
+        cat "$WORK_DIR/labels-$node"
+        ;;
     *" get nodes "*)
         if [ -f "$WORK_DIR/nodes" ]; then cat "$WORK_DIR/nodes"; fi
         if [ -f "$WORK_DIR/nodes.next" ]; then mv "$WORK_DIR/nodes.next" "$WORK_DIR/nodes"; fi

@@ -443,6 +443,20 @@ test_without_openssl_the_update_stops() {
     [ ! -e "$(overlay local-secrets-http)/reverse-proxy-tls.key" ] || fail "a half-made key was left"
 }
 
+test_every_overlay_ships_nvidia_support_with_no_panel_wide_vendor() {
+    write || fail "write_overlays failed: $(cat "$WORK_DIR/output")"
+    for o in vault-http vault-https local-secrets-http local-secrets-https; do
+        assert_contains "$(cat "$(overlay "$o")/kustomization.yaml")" "- ../nvidia"
+    done
+}
+
+test_a_panel_once_set_to_amd_still_ships_nvidia_support() {
+    GPU_VENDOR=amd write || fail "write_overlays failed: $(cat "$WORK_DIR/output")"
+    for o in vault-http vault-https local-secrets-http local-secrets-https; do
+        assert_contains "$(cat "$(overlay "$o")/kustomization.yaml")" "- ../nvidia"
+    done
+}
+
 test_no_install_runs_the_ai_service_unless_it_asks() {
     write || fail "write_overlays failed: $(cat "$WORK_DIR/output")"
     for o in vault-http vault-https local-secrets-http local-secrets-https; do

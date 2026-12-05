@@ -152,3 +152,6 @@ spec:
             - secretRef:
                 name: api-consent-secrets
                 optional: true
+            - secretRef:
+                name: dathost-secrets
+                optional: true

@@ -60,7 +60,7 @@ spec:
             successThreshold: 2
           livenessProbe:
             httpGet:
-              path: /healthz
+              path: /api/healthz
               port: 3000
             initialDelaySeconds: 15
             periodSeconds: 15

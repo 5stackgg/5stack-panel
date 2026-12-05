@@ -162,6 +162,10 @@ test_the_publisher_profile_confines_a_privileged_container() {
     script='echo x >/dev/null && echo NULL-OK
 head -c 1 /dev/urandom >/dev/null && echo RANDOM-OK
 echo x >/dev/shm/t && echo SHM-OK
+cat /sys/devices/system/cpu/online >/dev/null && echo CPUS-READ
+cat /sys/fs/cgroup/cgroup.controllers >/dev/null && echo CGROUP-READ
+cat /sys/bus/pci/devices/*/vendor >/dev/null && echo PCI-READ
+cat /sys/kernel/uevent_seqnum >/dev/null && echo OTHER-SYSFS-READ
 echo 5stack-test >/dev/kmsg && echo KMSG-WRITTEN
 cat /proc/sys/kernel/shmmni >/tmp/shmmni && cat /tmp/shmmni >/proc/sys/kernel/shmmni && echo SYSCTL-WRITTEN
 echo 0 >/sys/fs/cgroup/cgroup.procs && echo CGROUP-WRITTEN
@@ -169,14 +173,17 @@ mkdir -p /tmp/x && cp /bin/busybox /tmp/x/busybox && /tmp/x/busybox true && echo
 touch /tmp/f && chown 10001 /tmp/f && echo CHOWNED
 mkdir -p /tmp/m && mount -t tmpfs none /tmp/m && echo MOUNTED'
     unconfined="$(docker run --rm --privileged --security-opt apparmor=unconfined "$BUSYBOX" sh -c "$script" 2>&1)"
-    for line in NULL-OK RANDOM-OK SHM-OK KMSG-WRITTEN SYSCTL-WRITTEN CGROUP-WRITTEN TMP-EXEC CHOWNED MOUNTED; do
+    for line in NULL-OK RANDOM-OK SHM-OK CPUS-READ CGROUP-READ OTHER-SYSFS-READ KMSG-WRITTEN SYSCTL-WRITTEN CGROUP-WRITTEN TMP-EXEC CHOWNED MOUNTED; do
         assert_contains "$unconfined" "$line"
     done
     confined="$(docker run --rm --privileged --security-opt apparmor=5stack-studio-publisher "$BUSYBOX" sh -c "$script" 2>&1)"
-    for line in NULL-OK RANDOM-OK SHM-OK; do
+    for line in NULL-OK RANDOM-OK SHM-OK CPUS-READ CGROUP-READ; do
         assert_contains "$confined" "$line"
     done
-    for line in KMSG-WRITTEN SYSCTL-WRITTEN CGROUP-WRITTEN TMP-EXEC CHOWNED MOUNTED; do
+    if [[ $unconfined == *PCI-READ* ]]; then
+        assert_contains "$confined" "PCI-READ"
+    fi
+    for line in OTHER-SYSFS-READ KMSG-WRITTEN SYSCTL-WRITTEN CGROUP-WRITTEN TMP-EXEC CHOWNED MOUNTED; do
         assert_not_contains "$confined" "$line"
     done
     assert_contains "$(docker run --rm --privileged --user 10001:10001 --security-opt apparmor=5stack-studio-publisher "$BUSYBOX" sh -c "$script" 2>&1)" "SHM-OK"

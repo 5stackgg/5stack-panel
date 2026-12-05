@@ -20,10 +20,19 @@ profile 5stack-studio-publisher flags=(attach_disconnected,mediate_deleted) {
   /var/** r,
   /run/program-{health,token}/** r,
   @{PROC}/** r,
-  /sys/** r,
 
-  /tmp/{,**} mrwlk,
-  /home/program/{,**} mrwlk,
+  /sys/ r,
+  /sys/bus/ r,
+  /sys/bus/pci/{,**} r,
+  /sys/class/ r,
+  /sys/class/drm/{,**} r,
+  /sys/dev/char/{,**} r,
+  /sys/devices/pci*/** r,
+  /sys/devices/system/{cpu,node}/{,**} r,
+  /sys/fs/cgroup/{,**} r,
+
+  /tmp/{,**} rwlk,
+  /home/program/{,**} rwlk,
   /run/program-{share,audio}/{,**} rwlk,
   /memfd:* rw,
 
@@ -40,6 +49,8 @@ profile 5stack-studio-publisher flags=(attach_disconnected,mediate_deleted) {
   deny @{PROC}/sysrq-trigger rwklx,
   deny @{PROC}/kcore rwklx,
   deny /sys/** wklx,
+  deny /sys/devices/**/hwmon/** rwklx,
+  deny /sys/devices/virtual/powercap/** rwklx,
   deny /sys/firmware/** rwklx,
   deny /sys/kernel/security/** rwklx,
 }

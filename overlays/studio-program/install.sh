@@ -30,7 +30,14 @@ load_apparmor() {
     else
         grep -v -e '^abi <abi/4.0>,$' -e '^  userns,$' "$PROFILES/$1" >"$profile"
     fi
-    host sh -c "mkdir -p '$ROOT/etc/apparmor.d' && cat > '$ROOT/etc/apparmor.d/$2' && apparmor_parser -r -W '$ROOT/etc/apparmor.d/$2'" <"$profile"
+    # apparmor.service skips dotfiles, so a profile the host would not parse
+    # or load never fails it at boot.
+    dir="$ROOT/etc/apparmor.d"
+    if ! host sh -c "mkdir -p '$dir' && cat > '$dir/.$2' && apparmor_parser -r -K '$dir/.$2'" <"$profile"; then
+        host rm -f "$dir/.$2"
+        return 1
+    fi
+    host mv "$dir/.$2" "$dir/$2"
 }
 
 apparmor=absent

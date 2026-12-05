@@ -5,6 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PROGRAM="$TEST_ROOT/overlays/studio-program"
 BUSYBOX="busybox:1.38@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4"
+STREAMER="ghcr.io/5stackgg/game-streamer:latest"
 
 # render DIR: $WORK_DIR/rendered.json, the kustomization as one JSON list.
 render() {
@@ -166,6 +167,8 @@ cat /sys/devices/system/cpu/online >/dev/null && echo CPUS-READ
 cat /sys/fs/cgroup/cgroup.controllers >/dev/null && echo CGROUP-READ
 cat /sys/bus/pci/devices/*/vendor >/dev/null && echo PCI-READ
 cat /sys/kernel/uevent_seqnum >/dev/null && echo OTHER-SYSFS-READ
+cat /proc/timer_list >/dev/null && echo TIMER-LIST-READ
+cat /proc/sched_debug >/dev/null && echo SCHED-DEBUG-READ
 echo 5stack-test >/dev/kmsg && echo KMSG-WRITTEN
 cat /proc/sys/kernel/shmmni >/tmp/shmmni && cat /tmp/shmmni >/proc/sys/kernel/shmmni && echo SYSCTL-WRITTEN
 echo 0 >/sys/fs/cgroup/cgroup.procs && echo CGROUP-WRITTEN
@@ -173,7 +176,7 @@ mkdir -p /tmp/x && cp /bin/busybox /tmp/x/busybox && /tmp/x/busybox true && echo
 touch /tmp/f && chown 10001 /tmp/f && echo CHOWNED
 mkdir -p /tmp/m && mount -t tmpfs none /tmp/m && echo MOUNTED'
     unconfined="$(docker run --rm --privileged --security-opt apparmor=unconfined "$BUSYBOX" sh -c "$script" 2>&1)"
-    for line in NULL-OK RANDOM-OK SHM-OK CPUS-READ CGROUP-READ OTHER-SYSFS-READ KMSG-WRITTEN SYSCTL-WRITTEN CGROUP-WRITTEN TMP-EXEC CHOWNED MOUNTED; do
+    for line in NULL-OK RANDOM-OK SHM-OK CPUS-READ CGROUP-READ OTHER-SYSFS-READ TIMER-LIST-READ KMSG-WRITTEN SYSCTL-WRITTEN CGROUP-WRITTEN TMP-EXEC CHOWNED MOUNTED; do
         assert_contains "$unconfined" "$line"
     done
     confined="$(docker run --rm --privileged --security-opt apparmor=5stack-studio-publisher "$BUSYBOX" sh -c "$script" 2>&1)"
@@ -183,14 +186,65 @@ mkdir -p /tmp/m && mount -t tmpfs none /tmp/m && echo MOUNTED'
     if [[ $unconfined == *PCI-READ* ]]; then
         assert_contains "$confined" "PCI-READ"
     fi
-    for line in OTHER-SYSFS-READ KMSG-WRITTEN SYSCTL-WRITTEN CGROUP-WRITTEN TMP-EXEC CHOWNED MOUNTED; do
+    for line in OTHER-SYSFS-READ TIMER-LIST-READ SCHED-DEBUG-READ KMSG-WRITTEN SYSCTL-WRITTEN CGROUP-WRITTEN TMP-EXEC CHOWNED MOUNTED; do
         assert_not_contains "$confined" "$line"
     done
     assert_contains "$(docker run --rm --privileged --user 10001:10001 --security-opt apparmor=5stack-studio-publisher "$BUSYBOX" sh -c "$script" 2>&1)" "SHM-OK"
 }
 
-# fake_host [apparmor] [parser] [restricted]: a host for install.sh under
-# $WORK_DIR/host, with nsenter running its command here.
+# The game-streamer image's own publisher start, as the program pod runs it but
+# with no GPU, so its capture encodes with x264enc into an SRT receiver here.
+# The kernel logs what the profile denied; the one denial expected is ORC's
+# executable temp file (pulsesrc's), after which ORC maps anonymous memory.
+test_the_real_publisher_runs_under_its_profile() {
+    if [ -z "${CI:-}" ]; then
+        echo "skipped: pulls the game-streamer image, so CI only"
+        return 0
+    fi
+    needs_docker || return 0
+    sudo apparmor_parser -r "$PROGRAM/apparmor-publisher" || fail "the publisher's profile does not load"
+    docker pull -q "$STREAMER" >/dev/null || fail "could not pull $STREAMER"
+    sudo sysctl -q -w kernel.printk_ratelimit_burst=10000
+    marker="5stack-publisher-check-$$-$RANDOM"
+    echo "$marker" | sudo tee /dev/kmsg >/dev/null
+    output="$(docker run --rm -i --privileged --security-opt apparmor=5stack-studio-publisher \
+        --user 10001:10001 --read-only --tmpfs /tmp:mode=1777 --tmpfs /home/program:mode=1777 \
+        --tmpfs /run/program-share:mode=1777 --tmpfs /run/program-audio:mode=1777 \
+        -e HOME=/home/program -e GS_GPU_VENDOR=amd --entrypoint bash "$STREAMER" -s 2>&1 <<'SCRIPT'
+export LOG_DIR=/tmp/game-streamer XDG_RUNTIME_DIR=/tmp/xdg-runtime DISPLAY=:99
+export DISPLAY_SIZEW=1280 DISPLAY_SIZEH=720 LIVE_OUTPUT_DIMS=1280x720
+export MEDIAMTX_SRT_BASE=srt://127.0.0.1:9000 SRT_LATENCY_MS=200 STREAM_WATCH_URL=0
+mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+. /opt/game-streamer/src/lib/common.sh
+. "$LIB_DIR/audio.sh"
+. "$LIB_DIR/stream.sh"
+. "$LIB_DIR/program.sh"
+mkdir -p "$PROGRAM_DIR"
+start_program_display && echo DISPLAY-UP
+start_program_pulseaudio && echo AUDIO-UP
+timeout 40 ffmpeg -hide_banner -loglevel error -nostdin -f mpegts -i 'srt://127.0.0.1:9000?mode=listener' \
+    -t 3 -c copy -f mpegts /tmp/received.ts &
+receiver=$!
+sleep 1
+start_capture program 30 2000 false 1 && echo CAPTURE-UP
+stream_running program && echo CAPTURE-SEEN
+wait "$receiver"
+ffprobe -v error -show_entries stream=codec_name -of csv=p=0 /tmp/received.ts | sort | tr '\n' ' '
+echo
+printf 'rtmp://1.1.1.1:1935/live/key' | node "$PROGRAM_LIB_DIR/program-dest-check.mjs" && echo DEST-CHECKED
+program_stop_all
+SCRIPT
+)"
+    for line in DISPLAY-UP AUDIO-UP CAPTURE-UP CAPTURE-SEEN "h264 opus" DEST-CHECKED; do
+        assert_contains "$output" "$line"
+    done
+    denied="$(sudo dmesg | sed -n "/$marker/,\$p" | grep 'apparmor="DENIED"' | grep 'profile="5stack-studio-publisher"' | grep -v 'name="[^"]*orcexec' || true)"
+    assert_eq "$denied" ""
+}
+
+# fake_host [apparmor] [parser] [abi4] [restricted] [unconfined]: a host for
+# install.sh under $WORK_DIR/host, with nsenter running its command here and a
+# parser that rejects a profile with broken-rule in it.
 # shellcheck disable=SC2016 # the stubs expand their own arguments
 fake_host() {
     HOST="$WORK_DIR/host"
@@ -201,17 +255,27 @@ fake_host() {
             restricted) mkdir -p "$HOST/proc/sys/kernel" && echo 1 >"$HOST/proc/sys/kernel/apparmor_restrict_unprivileged_userns" ;;
             abi4) mkdir -p "$HOST/etc/apparmor.d/abi" && : >"$HOST/etc/apparmor.d/abi/4.0" ;;
             unconfined) mkdir -p "$HOST/proc/sys/kernel" && echo 1 >"$HOST/proc/sys/kernel/apparmor_restrict_unprivileged_unconfined" ;;
-            parser) printf '#!/bin/sh\necho "$@" >>"%s/parser-calls"\n' "$WORK_DIR" >"$WORK_DIR/bin/apparmor_parser" && chmod +x "$WORK_DIR/bin/apparmor_parser" ;;
-            publisher-fails) printf '#!/bin/sh\necho "$@" >>"%s/parser-calls"\ncase "$3" in *publisher) exit 1 ;; esac\n' "$WORK_DIR" >"$WORK_DIR/bin/apparmor_parser" && chmod +x "$WORK_DIR/bin/apparmor_parser" ;;
+            parser) printf '#!/bin/sh\necho "$@" >>"%s/parser-calls"\nfor file; do :; done\n! grep -q broken-rule "$file"\n' "$WORK_DIR" >"$WORK_DIR/bin/apparmor_parser" && chmod +x "$WORK_DIR/bin/apparmor_parser" ;;
         esac
     done
     printf '#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n' >"$WORK_DIR/bin/nsenter"
     chmod +x "$WORK_DIR/bin/nsenter"
 }
 
+# broken_profile FILE: the profiles, with one the host's parser rejects.
+broken_profile() {
+    PROFILES="$WORK_DIR/profiles"
+    cp -R "$PROGRAM" "$PROFILES"
+    printf '  broken-rule,\n' >>"$PROFILES/$1"
+}
+
+run_install() {
+    PATH="$WORK_DIR/bin:/usr/bin:/bin" HOST_ROOT="$HOST" PROFILES_DIR="${PROFILES:-$PROGRAM}" TERMINATION_LOG="$WORK_DIR/termination" \
+        sh "$PROGRAM/install.sh" >"$WORK_DIR/install-output" 2>&1
+}
+
 install_profiles() {
-    PATH="$WORK_DIR/bin:/usr/bin:/bin" HOST_ROOT="$HOST" PROFILES_DIR="$PROGRAM" TERMINATION_LOG="$WORK_DIR/termination" \
-        sh "$PROGRAM/install.sh" >"$WORK_DIR/install-output" 2>&1 || fail "install.sh failed: $(cat "$WORK_DIR/install-output")"
+    run_install || fail "install.sh failed: $(cat "$WORK_DIR/install-output")"
     cmp -s "$PROGRAM/seccomp.json" "$HOST/var/lib/kubelet/seccomp/profiles/5stack-studio-program.json" || fail "the seccomp profile was not installed"
 }
 
@@ -234,14 +298,29 @@ test_install_loads_the_userns_rule_where_the_parser_knows_abi_4() {
     assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=loaded publisher_apparmor=loaded restrict_userns=1 restrict_unconfined=absent"
     cmp -s "$PROGRAM/apparmor" "$HOST/etc/apparmor.d/5stack-studio-program" || fail "the profile was not installed as is"
     cmp -s "$PROGRAM/apparmor-publisher" "$HOST/etc/apparmor.d/5stack-studio-publisher" || fail "the publisher's profile was not installed as is"
-    assert_eq "$(cat "$WORK_DIR/parser-calls")" "-r -W $HOST/etc/apparmor.d/5stack-studio-program
--r -W $HOST/etc/apparmor.d/5stack-studio-publisher"
+    assert_eq "$(cat "$WORK_DIR/parser-calls")" "-r -K $HOST/etc/apparmor.d/.5stack-studio-program
+-r -K $HOST/etc/apparmor.d/.5stack-studio-publisher"
+    assert_eq "$(ls -A "$HOST/etc/apparmor.d")" "5stack-studio-program
+5stack-studio-publisher
+abi"
 }
 
+# apparmor.service loads every profile in /etc/apparmor.d at boot and fails on
+# one the parser rejects, so a rejected profile must not be left there.
 test_install_reports_a_publisher_profile_that_did_not_load() {
-    fake_host apparmor publisher-fails abi4
+    fake_host apparmor parser abi4
+    broken_profile apparmor-publisher
     install_profiles
     assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=loaded publisher_apparmor=failed restrict_userns=absent restrict_unconfined=absent"
+    assert_eq "$(ls -A "$HOST/etc/apparmor.d")" "5stack-studio-program
+abi"
+}
+
+test_install_fails_on_a_program_profile_that_did_not_load() {
+    fake_host apparmor parser abi4
+    broken_profile apparmor
+    ! run_install || fail "install.sh went on without the program's profile"
+    assert_eq "$(ls -A "$HOST/etc/apparmor.d")" "abi"
 }
 
 test_install_reports_the_groups_of_the_hosts_render_nodes() {

@@ -153,7 +153,11 @@ A studio program runs Chromium with its sandbox on, which needs new user, PID
 and network namespaces. The panel installs what that takes on every NVIDIA and
 AMD GPU node with the `studio-program-profiles` DaemonSet: a seccomp profile at
 `/var/lib/kubelet/seccomp/profiles/5stack-studio-program.json`, and, where the
-host runs AppArmor, the `5stack-studio-program` profile in `/etc/apparmor.d`.
+host runs AppArmor, two profiles in `/etc/apparmor.d`: `5stack-studio-program`
+for the program's browser, and `5stack-studio-publisher` for its publisher,
+which an AMD node runs privileged to reach the GPU. A profile the host's parser
+rejects is left out of `/etc/apparmor.d`, so it never fails `apparmor.service`
+at boot.
 
 | Host | What the node needs |
 | --- | --- |
@@ -165,7 +169,10 @@ host runs AppArmor, the `5stack-studio-program` profile in `/etc/apparmor.d`.
 If a program fails with "The studio program profiles are not installed", check
 `kubectl -n 5stack get pods -l app=studio-program-profiles -o wide` for that
 node and the `install` container's log. Its last line reports what it found,
-for example `seccomp=installed apparmor=loaded restrict_userns=1 restrict_unconfined=1`.
+for example `seccomp=installed apparmor=loaded publisher_apparmor=loaded restrict_userns=1 restrict_unconfined=1 render_gid=992`.
+On an AMD node, `publisher_apparmor=failed` means the publisher's profile did
+not load (the log above it has the parser's error); until it does, Studio
+encodes on the CPU instead of on that node's GPU.
 
 ## Reporting a problem
 

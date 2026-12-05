@@ -150,8 +150,7 @@ test_the_apparmor_profile_lets_the_sandbox_make_user_namespaces() {
     assert_contains "$(sandbox --security-opt "$seccomp" --security-opt apparmor=5stack-studio-program)" "SANDBOX-OK"
 }
 
-# The publisher runs privileged on AMD: every host device, every capability, and
-# no seccomp. Its profile leaves it the null devices, the GPU and /dev/shm.
+# The publisher runs privileged on AMD: every host device and capability, no seccomp.
 test_the_publisher_profile_confines_a_privileged_container() {
     needs_docker || return 0
     if ! command -v apparmor_parser >/dev/null 2>&1 || [ ! -d /sys/kernel/security/apparmor ]; then
@@ -164,17 +163,20 @@ test_the_publisher_profile_confines_a_privileged_container() {
 head -c 1 /dev/urandom >/dev/null && echo RANDOM-OK
 echo x >/dev/shm/t && echo SHM-OK
 echo 5stack-test >/dev/kmsg && echo KMSG-WRITTEN
+v="$(cat /proc/sys/kernel/shmmni)" && echo "$v" >/proc/sys/kernel/shmmni && echo SYSCTL-WRITTEN
+echo $$ >/sys/fs/cgroup/cgroup.procs && echo CGROUP-WRITTEN
+mkdir -p /tmp/x && cp /bin/busybox /tmp/x/busybox && /tmp/x/busybox true && echo TMP-EXEC
 touch /tmp/f && chown 10001 /tmp/f && echo CHOWNED
 mkdir -p /tmp/m && mount -t tmpfs none /tmp/m && echo MOUNTED'
     unconfined="$(docker run --rm --privileged --security-opt apparmor=unconfined "$BUSYBOX" sh -c "$script" 2>&1)"
-    for line in NULL-OK RANDOM-OK SHM-OK KMSG-WRITTEN CHOWNED MOUNTED; do
+    for line in NULL-OK RANDOM-OK SHM-OK KMSG-WRITTEN SYSCTL-WRITTEN CGROUP-WRITTEN TMP-EXEC CHOWNED MOUNTED; do
         assert_contains "$unconfined" "$line"
     done
     confined="$(docker run --rm --privileged --security-opt apparmor=5stack-studio-publisher "$BUSYBOX" sh -c "$script" 2>&1)"
     for line in NULL-OK RANDOM-OK SHM-OK; do
         assert_contains "$confined" "$line"
     done
-    for line in KMSG-WRITTEN CHOWNED MOUNTED; do
+    for line in KMSG-WRITTEN SYSCTL-WRITTEN CGROUP-WRITTEN TMP-EXEC CHOWNED MOUNTED; do
         assert_not_contains "$confined" "$line"
     done
     assert_contains "$(docker run --rm --privileged --user 10001:10001 --security-opt apparmor=5stack-studio-publisher "$BUSYBOX" sh -c "$script" 2>&1)" "SHM-OK"

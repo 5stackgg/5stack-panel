@@ -163,8 +163,8 @@ test_the_publisher_profile_confines_a_privileged_container() {
 head -c 1 /dev/urandom >/dev/null && echo RANDOM-OK
 echo x >/dev/shm/t && echo SHM-OK
 echo 5stack-test >/dev/kmsg && echo KMSG-WRITTEN
-v="$(cat /proc/sys/kernel/shmmni)" && echo "$v" >/proc/sys/kernel/shmmni && echo SYSCTL-WRITTEN
-echo $$ >/sys/fs/cgroup/cgroup.procs && echo CGROUP-WRITTEN
+cat /proc/sys/kernel/shmmni >/tmp/shmmni && cat /tmp/shmmni >/proc/sys/kernel/shmmni && echo SYSCTL-WRITTEN
+echo 0 >/sys/fs/cgroup/cgroup.procs && echo CGROUP-WRITTEN
 mkdir -p /tmp/x && cp /bin/busybox /tmp/x/busybox && /tmp/x/busybox true && echo TMP-EXEC
 touch /tmp/f && chown 10001 /tmp/f && echo CHOWNED
 mkdir -p /tmp/m && mount -t tmpfs none /tmp/m && echo MOUNTED'

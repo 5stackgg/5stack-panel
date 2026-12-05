@@ -28,6 +28,7 @@ profile 5stack-studio-publisher flags=(attach_disconnected,mediate_deleted) {
   /sys/class/drm/{,**} r,
   /sys/dev/char/{,**} r,
   /sys/devices/pci*/** r,
+  /sys/devices/**/*:??:??.?/{,**} r,
   /sys/devices/system/{cpu,node}/{,**} r,
   /sys/fs/cgroup/{,**} r,
 

@@ -14,8 +14,20 @@ spec:
       labels:
         app: studio-program-profiles
     spec:
-      nodeSelector:
-        nvidia-gpu: "true"
+      # A program runs on any GPU node: NVIDIA, or AMD as labelled by
+      # setup-gpu-nodes.sh.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: nvidia-gpu
+                    operator: In
+                    values: ["true"]
+              - matchExpressions:
+                  - key: 5stack-gpu-vendor
+                    operator: In
+                    values: ["amd"]
       tolerations:
         - key: nvidia.com/gpu
           operator: Exists

@@ -91,6 +91,11 @@ write_overlays() {
                 STREAMING_RESOURCES="- ../nvidia
 $STREAMING_RESOURCES"
             fi
+            # Studio programs also run on AMD nodes, which ../nvidia never reaches.
+            if [ "$GPU_VENDOR" = "nvidia" ] || [ "$GPU_VENDOR" = "amd" ]; then
+                STREAMING_RESOURCES="$STREAMING_RESOURCES
+- ../studio-program"
+            fi
             # Rokkan, the AI service, is 5Stack's own and its image is private.
             # Vault only: its secrets and the image pull secret are ExternalSecrets.
             AI_RESOURCES=""

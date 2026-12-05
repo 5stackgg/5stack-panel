@@ -443,6 +443,36 @@ test_without_openssl_the_update_stops() {
     [ ! -e "$(overlay local-secrets-http)/reverse-proxy-tls.key" ] || fail "a half-made key was left"
 }
 
+test_studio_program_profiles_go_wherever_a_gpu_vendor_is_set() {
+    for vendor in nvidia amd ""; do
+        GPU_VENDOR="$vendor" write || fail "write_overlays failed: $(cat "$WORK_DIR/output")"
+        for o in vault-http vault-https local-secrets-http local-secrets-https; do
+            kustomization="$(cat "$(overlay "$o")/kustomization.yaml")"
+            case "$vendor" in
+                nvidia)
+                    assert_contains "$kustomization" "- ../nvidia"
+                    assert_contains "$kustomization" "- ../studio-program"
+                    ;;
+                amd)
+                    assert_not_contains "$kustomization" "../nvidia"
+                    assert_contains "$kustomization" "- ../studio-program"
+                    ;;
+                *)
+                    assert_not_contains "$kustomization" "../nvidia"
+                    assert_not_contains "$kustomization" "../studio-program"
+                    ;;
+            esac
+        done
+    done
+}
+
+test_an_amd_panel_renders_the_studio_program_profiles() {
+    with_s3_endpoint ""
+    GPU_VENDOR=amd write || fail "write_overlays failed: $(cat "$WORK_DIR/output")"
+    manifest="$(kubectl kustomize "$(overlay local-secrets-https)")" || fail "kubectl kustomize failed"
+    assert_contains "$(kinds_and_names "$manifest")" "DaemonSet/studio-program-profiles"
+}
+
 test_no_install_runs_the_ai_service_unless_it_asks() {
     write || fail "write_overlays failed: $(cat "$WORK_DIR/output")"
     for o in vault-http vault-https local-secrets-http local-secrets-https; do

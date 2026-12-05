@@ -60,7 +60,7 @@ curl -fsSLO https://raw.githubusercontent.com/5stackgg/5stack-panel/main/gpu-nod
    Clips** on the node's card under **Found on your nodes**, then **Use It** (for an
    AMD APU, tick **Built into the processor** in that confirm). From the terminal of a panel that runs the
    5Stack service: `sudo 5stack gpu use <node>`. NVIDIA and AMD nodes can share
-   a panel; live Twitch streams and Studio still run only on NVIDIA nodes.
+   a panel; live Twitch streams still run only on NVIDIA nodes.
 
    Only a panel installed from a git checkout without the 5Stack service runs
    `./setup-gpu-nodes.sh`, from an up-to-date checkout (`git pull` first). On a
@@ -150,8 +150,8 @@ on it.
 ## Studio programs
 
 A studio program runs Chromium with its sandbox on, which needs new user, PID
-and network namespaces. The panel installs what that takes on every NVIDIA node
-with the `studio-program-profiles` DaemonSet: a seccomp profile at
+and network namespaces. The panel installs what that takes on every NVIDIA and
+AMD GPU node with the `studio-program-profiles` DaemonSet: a seccomp profile at
 `/var/lib/kubelet/seccomp/profiles/5stack-studio-program.json`, and, where the
 host runs AppArmor, the `5stack-studio-program` profile in `/etc/apparmor.d`.
 

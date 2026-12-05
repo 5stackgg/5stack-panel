@@ -3,7 +3,7 @@
 # shellcheck source=tests/scripts/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-PROGRAM="$TEST_ROOT/overlays/nvidia/studio-program"
+PROGRAM="$TEST_ROOT/overlays/studio-program"
 BUSYBOX="busybox:1.38@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4"
 
 # render DIR: $WORK_DIR/rendered.json, the kustomization as one JSON list.
@@ -86,7 +86,7 @@ assert len(dns) == 1, dns
 }
 
 test_the_profiles_daemonset_runs_on_nvidia_and_amd_gpu_nodes() {
-    render "$TEST_ROOT/overlays/nvidia"
+    render "$PROGRAM"
     query '
 [ds] = [i for i in items if i["kind"] == "DaemonSet" and i["metadata"]["name"] == "studio-program-profiles"]
 spec = ds["spec"]["template"]["spec"]
@@ -106,6 +106,12 @@ assert hold["securityContext"]["capabilities"] == {"drop": ["ALL"]} and "privile
 [config] = [i for i in items if i["kind"] == "ConfigMap" and i["metadata"]["name"] == volume["configMap"]["name"]]
 assert sorted(config["data"]) == ["apparmor", "install.sh", "seccomp.json"], sorted(config["data"])
 ' || fail "the studio-program-profiles DaemonSet is wrong"
+}
+
+# A mixed panel installs both overlays, so only one of them may carry it.
+test_the_nvidia_overlay_leaves_the_profiles_to_their_own() {
+    render "$TEST_ROOT/overlays/nvidia"
+    assert_eq "$(query 'print([i["metadata"]["name"] for i in items if "studio-program" in i["metadata"]["name"]])')" "[]"
 }
 
 # Bumping the upstream profile means replacing upstream-default.json with

@@ -186,7 +186,11 @@ mkdir -p /tmp/m && mount -t tmpfs none /tmp/m && echo MOUNTED'
     if [[ $unconfined == *PCI-READ* ]]; then
         assert_contains "$confined" "PCI-READ"
     fi
-    for line in OTHER-SYSFS-READ TIMER-LIST-READ SCHED-DEBUG-READ KMSG-WRITTEN SYSCTL-WRITTEN CGROUP-WRITTEN TMP-EXEC CHOWNED MOUNTED; do
+    # Kernels from 5.13 keep sched_debug in debugfs, so only older ones have it.
+    if [[ $unconfined == *SCHED-DEBUG-READ* ]]; then
+        assert_not_contains "$confined" "SCHED-DEBUG-READ"
+    fi
+    for line in OTHER-SYSFS-READ TIMER-LIST-READ KMSG-WRITTEN SYSCTL-WRITTEN CGROUP-WRITTEN TMP-EXEC CHOWNED MOUNTED; do
         assert_not_contains "$confined" "$line"
     done
     assert_contains "$(docker run --rm --privileged --user 10001:10001 --security-opt apparmor=5stack-studio-publisher "$BUSYBOX" sh -c "$script" 2>&1)" "SHM-OK"

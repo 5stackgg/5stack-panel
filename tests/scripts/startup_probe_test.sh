@@ -30,4 +30,20 @@ test_api_startup_outlasts_hasura_migrations_and_startup() {
     [ "$api" -ge $((hasura + 120)) ] || fail "api startup probe (${api}s) leaves under 2 minutes for hasura's migrations beyond its ${hasura}s"
 }
 
+probe_path() {
+    awk -v probe="$2" '
+        $0 ~ "^ *" probe ":" { in_probe = 1; next }
+        in_probe && /^ *[a-zA-Z]+Probe:/ { in_probe = 0 }
+        in_probe && /^ *path:/ { print $2; exit }
+    ' "$1"
+}
+
+# web serves only server/api/healthz; any other path renders the whole SPA page.
+test_web_probes_hit_the_health_route() {
+    for probe in startupProbe readinessProbe livenessProbe; do
+        path="$(probe_path "$TEST_ROOT/base/web/deployment.yaml" "$probe")"
+        assert_eq "$path" "/api/healthz"
+    done
+}
+
 run_tests

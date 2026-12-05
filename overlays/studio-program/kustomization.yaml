@@ -10,4 +10,5 @@ configMapGenerator:
     files:
       - seccomp.json
       - apparmor
+      - apparmor-publisher
       - install.sh

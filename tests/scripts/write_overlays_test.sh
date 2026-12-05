@@ -466,6 +466,13 @@ test_studio_program_profiles_go_wherever_a_gpu_vendor_is_set() {
     done
 }
 
+test_the_dev_overlay_renders_the_studio_program_profiles() {
+    with_s3_endpoint ""
+    write || fail "write_overlays failed: $(cat "$WORK_DIR/output")"
+    manifest="$(dev_manifest)" || fail "kubectl kustomize dev failed"
+    assert_contains "$(kinds_and_names "$manifest")" "DaemonSet/studio-program-profiles"
+}
+
 test_an_amd_panel_renders_the_studio_program_profiles() {
     with_s3_endpoint ""
     GPU_VENDOR=amd write || fail "write_overlays failed: $(cat "$WORK_DIR/output")"

@@ -104,7 +104,7 @@ assert install["securityContext"] == {"privileged": True}
 assert hold["securityContext"]["capabilities"] == {"drop": ["ALL"]} and "privileged" not in hold["securityContext"]
 [volume] = [v for v in spec["volumes"] if v["name"] == "profiles"]
 [config] = [i for i in items if i["kind"] == "ConfigMap" and i["metadata"]["name"] == volume["configMap"]["name"]]
-assert sorted(config["data"]) == ["apparmor", "install.sh", "seccomp.json"], sorted(config["data"])
+assert sorted(config["data"]) == ["apparmor", "apparmor-publisher", "install.sh", "seccomp.json"], sorted(config["data"])
 ' || fail "the studio-program-profiles DaemonSet is wrong"
 }
 
@@ -150,6 +150,36 @@ test_the_apparmor_profile_lets_the_sandbox_make_user_namespaces() {
     assert_contains "$(sandbox --security-opt "$seccomp" --security-opt apparmor=5stack-studio-program)" "SANDBOX-OK"
 }
 
+# The publisher runs privileged on AMD: every host device, every capability, and
+# no seccomp. Its profile leaves it the null devices, the GPU and /dev/shm.
+test_the_publisher_profile_confines_a_privileged_container() {
+    needs_docker || return 0
+    if ! command -v apparmor_parser >/dev/null 2>&1 || [ ! -d /sys/kernel/security/apparmor ]; then
+        [ -z "${CI:-}" ] || fail "CI's runner should have AppArmor"
+        echo "skipped: this host has no AppArmor"
+        return 0
+    fi
+    sudo apparmor_parser -r "$PROGRAM/apparmor-publisher" || fail "the publisher's profile does not load"
+    script='echo x >/dev/null && echo NULL-OK
+head -c 1 /dev/urandom >/dev/null && echo RANDOM-OK
+echo x >/dev/shm/t && echo SHM-OK
+echo 5stack-test >/dev/kmsg && echo KMSG-WRITTEN
+touch /tmp/f && chown 10001 /tmp/f && echo CHOWNED
+mkdir -p /tmp/m && mount -t tmpfs none /tmp/m && echo MOUNTED'
+    unconfined="$(docker run --rm --privileged --security-opt apparmor=unconfined "$BUSYBOX" sh -c "$script" 2>&1)"
+    for line in NULL-OK RANDOM-OK SHM-OK KMSG-WRITTEN CHOWNED MOUNTED; do
+        assert_contains "$unconfined" "$line"
+    done
+    confined="$(docker run --rm --privileged --security-opt apparmor=5stack-studio-publisher "$BUSYBOX" sh -c "$script" 2>&1)"
+    for line in NULL-OK RANDOM-OK SHM-OK; do
+        assert_contains "$confined" "$line"
+    done
+    for line in KMSG-WRITTEN CHOWNED MOUNTED; do
+        assert_not_contains "$confined" "$line"
+    done
+    assert_contains "$(docker run --rm --privileged --user 10001:10001 --security-opt apparmor=5stack-studio-publisher "$BUSYBOX" sh -c "$script" 2>&1)" "SHM-OK"
+}
+
 # fake_host [apparmor] [parser] [restricted]: a host for install.sh under
 # $WORK_DIR/host, with nsenter running its command here.
 # shellcheck disable=SC2016 # the stubs expand their own arguments
@@ -163,6 +193,7 @@ fake_host() {
             abi4) mkdir -p "$HOST/etc/apparmor.d/abi" && : >"$HOST/etc/apparmor.d/abi/4.0" ;;
             unconfined) mkdir -p "$HOST/proc/sys/kernel" && echo 1 >"$HOST/proc/sys/kernel/apparmor_restrict_unprivileged_unconfined" ;;
             parser) printf '#!/bin/sh\necho "$@" >>"%s/parser-calls"\n' "$WORK_DIR" >"$WORK_DIR/bin/apparmor_parser" && chmod +x "$WORK_DIR/bin/apparmor_parser" ;;
+            publisher-fails) printf '#!/bin/sh\necho "$@" >>"%s/parser-calls"\ncase "$3" in *publisher) exit 1 ;; esac\n' "$WORK_DIR" >"$WORK_DIR/bin/apparmor_parser" && chmod +x "$WORK_DIR/bin/apparmor_parser" ;;
         esac
     done
     printf '#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n' >"$WORK_DIR/bin/nsenter"
@@ -178,22 +209,30 @@ install_profiles() {
 test_install_reports_no_apparmor_where_the_host_has_none() {
     fake_host
     install_profiles
-    assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=absent restrict_userns=absent restrict_unconfined=absent"
+    assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=absent publisher_apparmor=absent restrict_userns=absent restrict_unconfined=absent"
     [ ! -e "$HOST/etc/apparmor.d" ] || fail "wrote AppArmor policy to a host without AppArmor"
 }
 
 test_install_reports_apparmor_unavailable_without_a_parser() {
     fake_host apparmor
     install_profiles
-    assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=unavailable restrict_userns=absent restrict_unconfined=absent"
+    assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=unavailable publisher_apparmor=unavailable restrict_userns=absent restrict_unconfined=absent"
 }
 
 test_install_loads_the_userns_rule_where_the_parser_knows_abi_4() {
     fake_host apparmor parser abi4 restricted
     install_profiles
-    assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=loaded restrict_userns=1 restrict_unconfined=absent"
+    assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=loaded publisher_apparmor=loaded restrict_userns=1 restrict_unconfined=absent"
     cmp -s "$PROGRAM/apparmor" "$HOST/etc/apparmor.d/5stack-studio-program" || fail "the profile was not installed as is"
-    assert_eq "$(cat "$WORK_DIR/parser-calls")" "-r -W $HOST/etc/apparmor.d/5stack-studio-program"
+    cmp -s "$PROGRAM/apparmor-publisher" "$HOST/etc/apparmor.d/5stack-studio-publisher" || fail "the publisher's profile was not installed as is"
+    assert_eq "$(cat "$WORK_DIR/parser-calls")" "-r -W $HOST/etc/apparmor.d/5stack-studio-program
+-r -W $HOST/etc/apparmor.d/5stack-studio-publisher"
+}
+
+test_install_reports_a_publisher_profile_that_did_not_load() {
+    fake_host apparmor publisher-fails abi4
+    install_profiles
+    assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=loaded publisher_apparmor=failed restrict_userns=absent restrict_unconfined=absent"
 }
 
 test_install_reports_the_groups_of_the_hosts_render_nodes() {
@@ -203,7 +242,7 @@ test_install_reports_the_groups_of_the_hosts_render_nodes() {
     : >"$HOST/dev/dri/renderD129"
     : >"$HOST/dev/dri/card1"
     install_profiles
-    assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=absent restrict_userns=absent restrict_unconfined=absent render_gid=$(id -g)"
+    assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=absent publisher_apparmor=absent restrict_userns=absent restrict_unconfined=absent render_gid=$(id -g)"
 }
 
 # Ubuntu 26.04 restricts unconfined processes too; the api's pod spec
@@ -211,7 +250,7 @@ test_install_reports_the_groups_of_the_hosts_render_nodes() {
 test_install_reports_the_unconfined_restriction() {
     fake_host apparmor parser abi4 restricted unconfined
     install_profiles
-    assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=loaded restrict_userns=1 restrict_unconfined=1"
+    assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=loaded publisher_apparmor=loaded restrict_userns=1 restrict_unconfined=1"
 }
 
 # Ubuntu 22.04 with an HWE kernel has the restrict_userns sysctl but a 3.0
@@ -219,11 +258,14 @@ test_install_reports_the_unconfined_restriction() {
 test_install_drops_the_userns_rule_for_older_parsers() {
     fake_host apparmor parser restricted
     install_profiles
-    assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=loaded restrict_userns=1 restrict_unconfined=absent"
+    assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=loaded publisher_apparmor=loaded restrict_userns=1 restrict_unconfined=absent"
     installed="$(cat "$HOST/etc/apparmor.d/5stack-studio-program")"
     assert_not_contains "$installed" "userns"
     assert_not_contains "$installed" "abi <abi/4.0>"
     assert_contains "$installed" "profile 5stack-studio-program"
+    installed="$(cat "$HOST/etc/apparmor.d/5stack-studio-publisher")"
+    assert_not_contains "$installed" "abi <abi/4.0>"
+    assert_contains "$installed" "profile 5stack-studio-publisher"
 }
 
 run_tests

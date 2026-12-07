@@ -59,6 +59,7 @@ test_the_api_can_repair_k3s_gateway_api_chart() {
     binding="$(rendered_object RoleBinding server-creator-k3s-charts)"
     [ -n "$binding" ] || fail "base renders no RoleBinding server-creator-k3s-charts"
     grep -qx '  namespace: kube-system' <<<"$binding" || fail "the RoleBinding is not in kube-system"
+    [ "$(grep -cx '  name: server-creator-k3s-charts' <<<"$binding")" = 2 ] || fail "the RoleBinding does not refer to the Role"
     grep -qx '  name: server-creator' <<<"$binding" || fail "the binding's subject is not server-creator"
     grep -qx '  namespace: 5stack' <<<"$binding" || fail "the binding's subject is not in the 5stack namespace"
 }

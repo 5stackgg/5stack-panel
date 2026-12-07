@@ -129,6 +129,25 @@ spec:
                     fi
                   fi
 
+                  # On B2 and other versioned buckets a plain delete only hides
+                  # the dump, so every version left under the key goes too.
+                  delete_backup() {
+                    KEY="$1"
+                    shift
+                    echo "Deleting old backup: $KEY"
+                    aws s3api delete-object --bucket "$S3_DB_BACKUP_BUCKET" --key "$KEY" --endpoint-url "$ENDPOINT" "$@" || true
+                    VERSIONS=$(aws s3api list-object-versions \
+                      --bucket "$S3_DB_BACKUP_BUCKET" \
+                      --prefix "$KEY" \
+                      --query '[Versions, DeleteMarkers][].[Key, VersionId]' \
+                      --output text \
+                      --endpoint-url "$ENDPOINT" \
+                      "$@" || true)
+                    printf '%s\n' "$VERSIONS" | awk -F '\t' -v key="$KEY" '$1 == key && $2 != "" && $2 != "None" && $2 != "null" { print $2 }' | while IFS= read -r VERSION; do
+                      aws s3api delete-object --bucket "$S3_DB_BACKUP_BUCKET" --key "$KEY" --version-id "$VERSION" --endpoint-url "$ENDPOINT" "$@" || true
+                    done
+                  }
+
                   FAILED=""
                   for DATABASE in $PLUGIN_DATABASES; do
                     PREFIX="plugin-databases/$DATABASE/"
@@ -188,8 +207,7 @@ spec:
                     if [ -n "$DELETEABLE_KEYS" ]; then
                       echo "Pruning old dumps of $DATABASE, keeping latest 7"
                       echo "$DELETEABLE_KEYS" | while IFS= read -r KEY; do
-                        echo "Deleting old backup: $KEY"
-                        aws s3api delete-object --bucket "$S3_DB_BACKUP_BUCKET" --key "$KEY" --endpoint-url "$ENDPOINT" "$@" || true
+                        delete_backup "$KEY" "$@"
                       done
                     fi
                   done
@@ -224,8 +242,7 @@ spec:
                       if [ -n "$OLD_KEYS" ]; then
                         echo "The plugin database $DATABASE is gone, deleting its dumps older than 7 days"
                         echo "$OLD_KEYS" | while IFS= read -r KEY; do
-                          echo "Deleting old backup: $KEY"
-                          aws s3api delete-object --bucket "$S3_DB_BACKUP_BUCKET" --key "$KEY" --endpoint-url "$ENDPOINT" "$@" || true
+                          delete_backup "$KEY" "$@"
                         done
                       fi
                     done

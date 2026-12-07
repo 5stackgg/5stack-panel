@@ -82,6 +82,15 @@ case "$1 $2" in
         cat "$WORK_DIR/buckets"
         ;;
     "sts get-caller-identity") echo "$FAKE_ACCOUNT_ID" ;;
+    "s3api list-object-versions")
+        if [ -f "$WORK_DIR/fail-versions" ]; then
+            echo "An error occurred (NotImplemented) when calling the ListObjectVersions operation" >&2
+            exit 254
+        fi
+        prefix="$(printf '%s' " $* " | sed -n 's/.* --prefix \([^ ]*\) .*/\1/p')"
+        listing="$WORK_DIR/versions-$(printf '%s' "$prefix" | tr '/' '_')"
+        if [ -f "$listing" ]; then cat "$listing"; else echo None; fi
+        ;;
     "s3api list-objects-v2")
         prefix="$(printf '%s' " $* " | sed -n 's/.* --prefix \([^ ]*\) .*/\1/p')"
         listing="$WORK_DIR/objects"
@@ -425,6 +434,66 @@ test_the_plugin_job_checks_a_remote_bucket_the_same_way() {
     run_plugin_backup "$AWS_ENDPOINT"
     [ "$STATUS" -ne 0 ] || fail "plugin backup succeeded into a bucket owned by another account"
     assert_eq "$(calls_to "s3 cp ")" ""
+}
+
+versions_of() {
+    local key="$1"
+    shift
+    : >"$WORK_DIR/versions-$(printf '%s' "$key" | tr '/' '_')"
+    for version in "$@"; do
+        printf '%s\t%s\n' "${version%%=*}" "${version#*=}" >>"$WORK_DIR/versions-$(printf '%s' "$key" | tr '/' '_')"
+    done
+}
+
+test_a_pruned_backup_on_b2_loses_every_hidden_version_too() {
+    buckets 5stack-db-backups
+    eight_backups
+    versions_of backup-1.zip backup-1.zip=v1 backup-1.zip=v2 backup-1.zip.old=v9 backup-1.zip=hide1
+    run_backup "$B2_ENDPOINT"
+    assert_succeeded
+    assert_contains "$(calls_to "s3api list-object-versions ")" "--bucket 5stack-db-backups --prefix backup-1.zip"
+    assert_eq "$(calls_to "s3api delete-object ")" "s3api delete-object --bucket 5stack-db-backups --key backup-1.zip --endpoint-url https://$B2_ENDPOINT
+s3api delete-object --bucket 5stack-db-backups --key backup-1.zip --version-id v1 --endpoint-url https://$B2_ENDPOINT
+s3api delete-object --bucket 5stack-db-backups --key backup-1.zip --version-id v2 --endpoint-url https://$B2_ENDPOINT
+s3api delete-object --bucket 5stack-db-backups --key backup-1.zip --version-id hide1 --endpoint-url https://$B2_ENDPOINT"
+}
+
+test_a_pruned_backup_on_aws_loses_its_versions_only_as_this_account() {
+    buckets 5stack-db-backups
+    eight_backups
+    versions_of backup-1.zip backup-1.zip=v1
+    run_backup "$AWS_ENDPOINT"
+    assert_succeeded
+    assert_contains "$(calls_to "s3api list-object-versions ")" "--expected-bucket-owner $ACCOUNT_ID"
+    assert_contains "$(calls_to "s3api delete-object ")" "--version-id v1 --endpoint-url https://$AWS_ENDPOINT --expected-bucket-owner $ACCOUNT_ID"
+}
+
+test_a_store_that_cannot_list_versions_still_prunes() {
+    eight_backups
+    touch "$WORK_DIR/fail-versions"
+    run_backup ""
+    assert_succeeded
+    assert_eq "$(calls_to "s3api delete-object ")" "s3api delete-object --bucket 5stack-db-backups --key backup-1.zip --endpoint-url http://rustfs:9000"
+    assert_contains "$(cat "$WORK_DIR/output")" "Pruning complete"
+}
+
+test_a_pruned_plugin_dump_loses_every_hidden_version_too() {
+    plugin_databases plugin_arenas
+    printf 'plugin-databases/plugin_arenas/backup-8.zip\tplugin-databases/plugin_arenas/backup-7.zip\tplugin-databases/plugin_arenas/backup-6.zip\tplugin-databases/plugin_arenas/backup-5.zip\tplugin-databases/plugin_arenas/backup-4.zip\tplugin-databases/plugin_arenas/backup-3.zip\tplugin-databases/plugin_arenas/backup-2.zip\tplugin-databases/plugin_arenas/backup-1.zip\n' >"$WORK_DIR/objects-plugin-databases_plugin_arenas_"
+    versions_of plugin-databases/plugin_arenas/backup-1.zip plugin-databases/plugin_arenas/backup-1.zip=v1 plugin-databases/plugin_arenas/backup-1.zip=hide1
+    run_plugin_backup ""
+    assert_succeeded
+    assert_eq "$(calls_to "s3api delete-object " | grep -c -e "--version-id")" "2"
+    assert_contains "$(calls_to "s3api delete-object ")" "--key plugin-databases/plugin_arenas/backup-1.zip --version-id hide1"
+}
+
+test_a_deleted_plugin_databases_old_dump_loses_every_hidden_version_too() {
+    printf 'plugin-databases/plugin_gone/\n' >"$WORK_DIR/folders"
+    week_old_and_new_dumps_of plugin_gone
+    versions_of plugin-databases/plugin_gone/backup-20200101030000.zip plugin-databases/plugin_gone/backup-20200101030000.zip=v1
+    run_plugin_backup ""
+    assert_succeeded
+    assert_contains "$(calls_to "s3api delete-object ")" "--key plugin-databases/plugin_gone/backup-20200101030000.zip --version-id v1"
 }
 
 run_tests

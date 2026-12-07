@@ -292,6 +292,31 @@ test_studio_cameras_and_talkback_are_the_relays_alone() {
     expect client 401 "$PRIVATE" relay $(whip "studio-$STUDIO") "${SDP[@]}"
 }
 
+test_a_studio_replay_camera_is_the_streamers_to_publish_and_the_relays_to_read() {
+    local replay="studio-$STUDIO-replay" user
+    expect client 400 "$PRIVATE" streamer $(whip "$replay") "${SDP[@]}"
+    expect client 401 "$PRIVATE" streamer $(whep "$replay") "${SDP[@]}"
+    expect client 404 "$PRIVATE" relay $(whep "$replay") "${SDP[@]}"
+    expect client 401 "$PRIVATE" relay $(whip "$replay") "${SDP[@]}"
+    for user in viewer -; do
+        expect client 401 "$PRIVATE" "$user" $(whep "$replay") "${SDP[@]}"
+        expect client 401 "$PRIVATE" "$user" $(hls "$replay")
+    done
+    expect client 401 "$PRIVATE" streamer $(whip "studio-$STUDIO-replayx") "${SDP[@]}"
+}
+
+test_the_replay_camera_publishes_over_srt_with_the_streamers_password() {
+    local path="studio-$STUDIO-replay" seen=""
+    srt client "$PRIVATE" "publish:$path:streamer:$(password MEDIAMTX_STREAMER_PASSWORD)" 8 &
+    for _ in $(seq 1 15); do
+        seen="$(ready "$path")"
+        [ "$seen" = true ] && break
+        sleep 1
+    done
+    wait
+    [ "$seen" = true ] || fail "$path never went live over SRT: $seen $(cat "$WORK_DIR/srt.log")"
+}
+
 # srt FROM SUBNET STREAMID SECONDS: publishes a test picture over SRT, as a
 # game streamer's srtsink does, for SECONDS; the status is ffmpeg's.
 srt() {

@@ -129,6 +129,26 @@ spec:
                     fi
                   fi
 
+                  # On B2 and other versioned buckets a plain delete only hides
+                  # the dump, so every version left under the key goes too.
+                  delete_backup() {
+                    KEY="$1"
+                    shift
+                    echo "Deleting old backup: $KEY"
+                    aws s3api delete-object --bucket "$S3_DB_BACKUP_BUCKET" --key "$KEY" --endpoint-url "$ENDPOINT" "$@" || true
+                    VERSIONS=$(aws s3api list-object-versions \
+                      --bucket "$S3_DB_BACKUP_BUCKET" \
+                      --prefix "$KEY" \
+                      --query '[Versions, DeleteMarkers][].[Key, VersionId]' \
+                      --output text \
+                      --endpoint-url "$ENDPOINT" \
+                      "$@" || true)
+                    # Versions list before hide markers: stop at a refusal so the dump stays hidden.
+                    printf '%s\n' "$VERSIONS" | awk -F '\t' -v key="$KEY" '$1 == key && $2 != "" && $2 != "None" { print $2 }' | while IFS= read -r VERSION; do
+                      aws s3api delete-object --bucket "$S3_DB_BACKUP_BUCKET" --key "$KEY" --version-id "$VERSION" --endpoint-url "$ENDPOINT" "$@" || break
+                    done
+                  }
+
                   FAILED=""
                   for DATABASE in $PLUGIN_DATABASES; do
                     PREFIX="plugin-databases/$DATABASE/"
@@ -188,8 +208,7 @@ spec:
                     if [ -n "$DELETEABLE_KEYS" ]; then
                       echo "Pruning old dumps of $DATABASE, keeping latest 7"
                       echo "$DELETEABLE_KEYS" | while IFS= read -r KEY; do
-                        echo "Deleting old backup: $KEY"
-                        aws s3api delete-object --bucket "$S3_DB_BACKUP_BUCKET" --key "$KEY" --endpoint-url "$ENDPOINT" "$@" || true
+                        delete_backup "$KEY" "$@"
                       done
                     fi
                   done
@@ -224,13 +243,30 @@ spec:
                       if [ -n "$OLD_KEYS" ]; then
                         echo "The plugin database $DATABASE is gone, deleting its dumps older than 7 days"
                         echo "$OLD_KEYS" | while IFS= read -r KEY; do
-                          echo "Deleting old backup: $KEY"
-                          aws s3api delete-object --bucket "$S3_DB_BACKUP_BUCKET" --key "$KEY" --endpoint-url "$ENDPOINT" "$@" || true
+                          delete_backup "$KEY" "$@"
                         done
                       fi
                     done
                   else
                     echo "WARNING: could not work out last week's date, so no deleted plugin database's dumps were aged out"
+                  fi
+
+                  # Dumps an older run only hid are still stored, and billed. A week
+                  # after hiding, so a mistaken delete stays recoverable that long.
+                  if HIDDEN_BEFORE=$(date -u -d "@$(( $(date -u +%s) - 7 * 86400 ))" +"%Y-%m-%dT%H:%M:%S"); then
+                    HIDDEN=$(aws s3api list-object-versions \
+                      --bucket "$S3_DB_BACKUP_BUCKET" \
+                      --prefix plugin-databases/ \
+                      --query 'DeleteMarkers[?IsLatest].[Key, LastModified]' \
+                      --output text \
+                      --endpoint-url "$ENDPOINT" \
+                      "$@" || true)
+                    HIDDEN_KEYS=$(printf '%s\n' "$HIDDEN" | awk -F '\t' -v cutoff="$HIDDEN_BEFORE" '$2 != "" && $2 < cutoff { print $1 }' | grep -E '^plugin-databases/plugin_[a-z0-9_]+/backup-[0-9]+\.zip$' || true)
+                    if [ -n "$HIDDEN_KEYS" ]; then
+                      echo "$HIDDEN_KEYS" | while IFS= read -r KEY; do
+                        delete_backup "$KEY" "$@"
+                      done
+                    fi
                   fi
 
                   if [ -n "$FAILED" ]; then

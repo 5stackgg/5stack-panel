@@ -169,19 +169,22 @@ spec:
                     echo "Pruning complete"
                   fi
 
-                  # Dumps an older run only hid are still stored, and billed.
-                  HIDDEN=$(aws s3api list-object-versions \
-                    --bucket "$S3_DB_BACKUP_BUCKET" \
-                    --prefix backup- \
-                    --query 'DeleteMarkers[?IsLatest].Key' \
-                    --output text \
-                    --endpoint-url "$ENDPOINT" \
-                    "$@" || true)
-                  HIDDEN_KEYS=$(echo "$HIDDEN" | tr '\t' '\n' | grep -E '^backup-[0-9]+\.zip$' || true)
-                  if [ -n "$HIDDEN_KEYS" ]; then
-                    echo "$HIDDEN_KEYS" | while IFS= read -r KEY; do
-                      delete_backup "$KEY" "$@"
-                    done
+                  # Dumps an older run only hid are still stored, and billed. A week
+                  # after hiding, so a mistaken delete stays recoverable that long.
+                  if HIDDEN_BEFORE=$(date -u -d "@$(( $(date -u +%s) - 7 * 86400 ))" +"%Y-%m-%dT%H:%M:%S"); then
+                    HIDDEN=$(aws s3api list-object-versions \
+                      --bucket "$S3_DB_BACKUP_BUCKET" \
+                      --prefix backup- \
+                      --query 'DeleteMarkers[?IsLatest].[Key, LastModified]' \
+                      --output text \
+                      --endpoint-url "$ENDPOINT" \
+                      "$@" || true)
+                    HIDDEN_KEYS=$(printf '%s\n' "$HIDDEN" | awk -F '\t' -v cutoff="$HIDDEN_BEFORE" '$2 != "" && $2 < cutoff { print $1 }' | grep -E '^backup-[0-9]+\.zip$' || true)
+                    if [ -n "$HIDDEN_KEYS" ]; then
+                      echo "$HIDDEN_KEYS" | while IFS= read -r KEY; do
+                        delete_backup "$KEY" "$@"
+                      done
+                    fi
                   fi
               envFrom:
                 - secretRef:

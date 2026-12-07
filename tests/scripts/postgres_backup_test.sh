@@ -527,26 +527,28 @@ test_a_refused_version_leaves_the_dump_hidden() {
 }
 
 test_dumps_an_older_run_only_hid_are_deleted_by_version() {
-    printf 'backup-3.zip\tbackup-2.zip\tnotes.txt\n' >"$WORK_DIR/hidden-backup-"
+    printf 'backup-3.zip\t2020-01-01T03:30:12+00:00\nbackup-2.zip\t2020-01-02T03:30:12+00:00\nnotes.txt\t2020-01-01T03:30:12+00:00\nbackup-9.zip\t%sT03:30:12+00:00\n' "$(date -u +%Y-%m-%d)" >"$WORK_DIR/hidden-backup-"
     versions_of backup-2.zip backup-2.zip=v2 backup-2.zip=hide2
     run_backup ""
     assert_succeeded
-    assert_contains "$(calls_to "s3api list-object-versions ")" "--prefix backup- --query DeleteMarkers[?IsLatest].Key"
+    assert_contains "$(calls_to "s3api list-object-versions ")" "--prefix backup- --query DeleteMarkers[?IsLatest].[Key, LastModified]"
     deletes="$(calls_to "s3api delete-object ")"
     assert_contains "$deletes" "--key backup-3.zip --endpoint-url"
     assert_contains "$deletes" "--key backup-2.zip --version-id v2"
     assert_contains "$deletes" "--key backup-2.zip --version-id hide2"
     assert_not_contains "$deletes" "notes.txt"
+    assert_not_contains "$deletes" "backup-9.zip"
 }
 
 test_plugin_dumps_an_older_run_only_hid_are_deleted_by_version() {
-    printf 'plugin-databases/plugin_arenas/backup-1.zip\tplugin-databases/notes.txt\n' >"$WORK_DIR/hidden-plugin-databases_"
+    printf 'plugin-databases/plugin_arenas/backup-1.zip\t2020-01-01T03:30:12+00:00\nplugin-databases/notes.txt\t2020-01-01T03:30:12+00:00\nplugin-databases/plugin_arenas/backup-9.zip\t%sT03:30:12+00:00\n' "$(date -u +%Y-%m-%d)" >"$WORK_DIR/hidden-plugin-databases_"
     versions_of plugin-databases/plugin_arenas/backup-1.zip plugin-databases/plugin_arenas/backup-1.zip=v1
     run_plugin_backup ""
     assert_succeeded
     deletes="$(calls_to "s3api delete-object ")"
     assert_contains "$deletes" "--key plugin-databases/plugin_arenas/backup-1.zip --version-id v1"
     assert_not_contains "$deletes" "notes.txt"
+    assert_not_contains "$deletes" "backup-9.zip"
 }
 
 run_tests

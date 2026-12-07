@@ -33,6 +33,37 @@ test_the_api_can_manage_plans() {
     grep -qx '  namespace: 5stack' <<<"$binding" || fail "the binding's subject is not in the 5stack namespace"
 }
 
+# One top-level object of the rendered base, picked by kind and name.
+rendered_object() {
+    awk -v kind="kind: $1" -v name="  name: $2" '
+        /^---$/ { if (k && n) printf "%s", doc; doc = ""; k = n = 0; next }
+        { doc = doc $0 "\n" }
+        $0 == kind { k = 1 }
+        $0 == name { n = 1 }
+        END { if (k && n) printf "%s", doc }
+    ' <<<"$(render_base)"
+}
+
+# k3s 1.37's gateway-api-crd chart fails every install on k3s v1.37.3 until
+# its forceConflicts is off, and k3s turns it back on at every restart.
+test_the_api_can_repair_k3s_gateway_api_chart() {
+    role="$(rendered_object Role server-creator-k3s-charts)"
+    [ -n "$role" ] || fail "base renders no Role server-creator-k3s-charts"
+    grep -qx '  namespace: kube-system' <<<"$role" || fail "the Role is not in kube-system"
+    assert_contains "$role" "- helm.cattle.io"
+    assert_contains "$role" "- helmcharts"
+    assert_contains "$role" "- gateway-api-crd"
+    for verb in get patch; do
+        assert_contains "$role" "- $verb"
+    done
+    binding="$(rendered_object RoleBinding server-creator-k3s-charts)"
+    [ -n "$binding" ] || fail "base renders no RoleBinding server-creator-k3s-charts"
+    grep -qx '  namespace: kube-system' <<<"$binding" || fail "the RoleBinding is not in kube-system"
+    [ "$(grep -cx '  name: server-creator-k3s-charts' <<<"$binding")" = 2 ] || fail "the RoleBinding does not refer to the Role"
+    grep -qx '  name: server-creator' <<<"$binding" || fail "the binding's subject is not server-creator"
+    grep -qx '  namespace: 5stack' <<<"$binding" || fail "the binding's subject is not in the 5stack namespace"
+}
+
 # Bumping the controller means replacing both files with a release's assets
 # and updating these sums from its sha256sum-amd64.txt.
 test_vendored_manifests_match_the_release() {

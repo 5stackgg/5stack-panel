@@ -143,8 +143,9 @@ spec:
                       --output text \
                       --endpoint-url "$ENDPOINT" \
                       "$@" || true)
-                    printf '%s\n' "$VERSIONS" | awk -F '\t' -v key="$KEY" '$1 == key && $2 != "" && $2 != "None" && $2 != "null" { print $2 }' | while IFS= read -r VERSION; do
-                      aws s3api delete-object --bucket "$S3_DB_BACKUP_BUCKET" --key "$KEY" --version-id "$VERSION" --endpoint-url "$ENDPOINT" "$@" || true
+                    # Versions list before hide markers: stop at a refusal so the dump stays hidden.
+                    printf '%s\n' "$VERSIONS" | awk -F '\t' -v key="$KEY" '$1 == key && $2 != "" && $2 != "None" { print $2 }' | while IFS= read -r VERSION; do
+                      aws s3api delete-object --bucket "$S3_DB_BACKUP_BUCKET" --key "$KEY" --version-id "$VERSION" --endpoint-url "$ENDPOINT" "$@" || break
                     done
                   }
 
@@ -248,6 +249,21 @@ spec:
                     done
                   else
                     echo "WARNING: could not work out last week's date, so no deleted plugin database's dumps were aged out"
+                  fi
+
+                  # Dumps an older run only hid are still stored, and billed.
+                  HIDDEN=$(aws s3api list-object-versions \
+                    --bucket "$S3_DB_BACKUP_BUCKET" \
+                    --prefix plugin-databases/ \
+                    --query 'DeleteMarkers[?IsLatest].Key' \
+                    --output text \
+                    --endpoint-url "$ENDPOINT" \
+                    "$@" || true)
+                  HIDDEN_KEYS=$(echo "$HIDDEN" | tr '\t' '\n' | grep -E '^plugin-databases/plugin_[a-z0-9_]+/backup-[0-9]+\.zip$' || true)
+                  if [ -n "$HIDDEN_KEYS" ]; then
+                    echo "$HIDDEN_KEYS" | while IFS= read -r KEY; do
+                      delete_backup "$KEY" "$@"
+                    done
                   fi
 
                   if [ -n "$FAILED" ]; then

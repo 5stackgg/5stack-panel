@@ -89,7 +89,17 @@ case "$1 $2" in
         fi
         prefix="$(printf '%s' " $* " | sed -n 's/.* --prefix \([^ ]*\) .*/\1/p')"
         listing="$WORK_DIR/versions-$(printf '%s' "$prefix" | tr '/' '_')"
+        case " $* " in
+            *"IsLatest"*) listing="$WORK_DIR/hidden-$(printf '%s' "$prefix" | tr '/' '_')" ;;
+        esac
         if [ -f "$listing" ]; then cat "$listing"; else echo None; fi
+        ;;
+    "s3api delete-object")
+        version="$(printf '%s' " $* " | sed -n 's/.* --version-id \([^ ]*\) .*/\1/p')"
+        if [ -n "$version" ] && [ -f "$WORK_DIR/refuse-$version" ]; then
+            echo "An error occurred (AccessDenied) when calling the DeleteObject operation: Access Denied" >&2
+            exit 254
+        fi
         ;;
     "s3api list-objects-v2")
         prefix="$(printf '%s' " $* " | sed -n 's/.* --prefix \([^ ]*\) .*/\1/p')"
@@ -494,6 +504,49 @@ test_a_deleted_plugin_databases_old_dump_loses_every_hidden_version_too() {
     run_plugin_backup ""
     assert_succeeded
     assert_contains "$(calls_to "s3api delete-object ")" "--key plugin-databases/plugin_gone/backup-20200101030000.zip --version-id v1"
+}
+
+test_a_version_written_before_versioning_was_on_goes_too() {
+    eight_backups
+    versions_of backup-1.zip backup-1.zip=null backup-1.zip=marker
+    run_backup ""
+    assert_succeeded
+    assert_contains "$(calls_to "s3api delete-object ")" "--key backup-1.zip --version-id null"
+    assert_contains "$(calls_to "s3api delete-object ")" "--key backup-1.zip --version-id marker"
+}
+
+test_a_refused_version_leaves_the_dump_hidden() {
+    eight_backups
+    versions_of backup-1.zip backup-1.zip=v1 backup-1.zip=v2 backup-1.zip=hide1
+    touch "$WORK_DIR/refuse-v1"
+    run_backup ""
+    assert_succeeded
+    assert_contains "$(calls_to "s3api delete-object ")" "--version-id v1"
+    assert_not_contains "$(calls_to "s3api delete-object ")" "--version-id v2"
+    assert_not_contains "$(calls_to "s3api delete-object ")" "--version-id hide1"
+}
+
+test_dumps_an_older_run_only_hid_are_deleted_by_version() {
+    printf 'backup-3.zip\tbackup-2.zip\tnotes.txt\n' >"$WORK_DIR/hidden-backup-"
+    versions_of backup-2.zip backup-2.zip=v2 backup-2.zip=hide2
+    run_backup ""
+    assert_succeeded
+    assert_contains "$(calls_to "s3api list-object-versions ")" "--prefix backup- --query DeleteMarkers[?IsLatest].Key"
+    deletes="$(calls_to "s3api delete-object ")"
+    assert_contains "$deletes" "--key backup-3.zip --endpoint-url"
+    assert_contains "$deletes" "--key backup-2.zip --version-id v2"
+    assert_contains "$deletes" "--key backup-2.zip --version-id hide2"
+    assert_not_contains "$deletes" "notes.txt"
+}
+
+test_plugin_dumps_an_older_run_only_hid_are_deleted_by_version() {
+    printf 'plugin-databases/plugin_arenas/backup-1.zip\tplugin-databases/notes.txt\n' >"$WORK_DIR/hidden-plugin-databases_"
+    versions_of plugin-databases/plugin_arenas/backup-1.zip plugin-databases/plugin_arenas/backup-1.zip=v1
+    run_plugin_backup ""
+    assert_succeeded
+    deletes="$(calls_to "s3api delete-object ")"
+    assert_contains "$deletes" "--key plugin-databases/plugin_arenas/backup-1.zip --version-id v1"
+    assert_not_contains "$deletes" "notes.txt"
 }
 
 run_tests

@@ -33,6 +33,25 @@ test_the_api_can_manage_plans() {
     grep -qx '  namespace: 5stack' <<<"$binding" || fail "the binding's subject is not in the 5stack namespace"
 }
 
+# k3s v1.37.3's gateway-api-crd chart fails every install until its
+# forceConflicts is turned off, and k3s turns it back on at every restart.
+test_the_api_can_repair_k3s_gateway_api_chart() {
+    rendered="$(render_base)"
+    grep -qx '  name: server-creator-k3s-charts' <<<"$rendered" || fail "base renders no server-creator-k3s-charts"
+    role="$(cat "$TEST_ROOT/base/api/rbac/k3s-chart-role.yaml")"
+    assert_contains "$role" "namespace: kube-system"
+    assert_contains "$role" "'helm.cattle.io'"
+    assert_contains "$role" "- helmcharts"
+    assert_contains "$role" "- gateway-api-crd"
+    for verb in get patch; do
+        assert_contains "$role" "- $verb"
+    done
+    binding="$(cat "$TEST_ROOT/base/api/rbac/k3s-chart-role-binding.yaml")"
+    grep -qx '  namespace: kube-system' <<<"$binding" || fail "the binding is not in kube-system"
+    grep -qx '  name: server-creator' <<<"$binding" || fail "the binding's subject is not server-creator"
+    grep -qx '  namespace: 5stack' <<<"$binding" || fail "the binding's subject is not in the 5stack namespace"
+}
+
 # Bumping the controller means replacing both files with a release's assets
 # and updating these sums from its sha256sum-amd64.txt.
 test_vendored_manifests_match_the_release() {

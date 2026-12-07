@@ -13,6 +13,8 @@ resources:
   - rbac/cluster-role.yaml
   - rbac/role-binding.yaml
   - rbac/role.yaml
+  - rbac/k3s-chart-role.yaml
+  - rbac/k3s-chart-role-binding.yaml
   - network-policy-chat-video-faststart.yaml
   - network-policy-studio-program.yaml
   - plugin-databases-secret.yaml

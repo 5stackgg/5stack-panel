@@ -246,6 +246,64 @@ SCRIPT
     assert_eq "$denied" ""
 }
 
+# The game-streamer image's program browser as the program pod runs it: the
+# browser-fetch init container's fetch, then Chrome for Testing launched by
+# Playwright with its sandbox on, under the program's seccomp and AppArmor
+# profiles. Images from before the fetch (game-streamer#173) fail it.
+test_the_real_program_browser_runs_sandboxed_under_its_profiles() {
+    if [ -z "${CI:-}" ]; then
+        echo "skipped: pulls the game-streamer image, so CI only"
+        return 0
+    fi
+    needs_docker || return 0
+    sudo apparmor_parser -r "$PROGRAM/apparmor" || fail "the profile does not load"
+    docker pull -q "$STREAMER" >/dev/null || fail "could not pull $STREAMER"
+    output="$(docker run --rm -i --user 10001:10001 --read-only --cap-drop ALL --cap-add MAC_OVERRIDE \
+        --security-opt no-new-privileges --security-opt "seccomp=$PROGRAM/seccomp.json" \
+        --security-opt apparmor=5stack-studio-program --shm-size=1g \
+        --tmpfs /tmp:mode=1777,exec --tmpfs /home/program:uid=10001,gid=10001,mode=0700,exec \
+        -e HOME=/home/program --entrypoint bash "$STREAMER" -s 2>&1 <<'SCRIPT'
+bash /opt/game-streamer/src/lib/program-browser.sh fetch
+CHROME="$(. /opt/game-streamer/src/lib/program-browser.sh && program_browser)" || exit 1
+echo FETCHED
+export CHROME DISPLAY=:99
+Xvfb :99 -screen 0 1280x720x24 -nolisten tcp >/dev/null 2>&1 &
+for _ in $(seq 1 50); do [ -e /tmp/.X11-unix/X99 ] && break; sleep 0.1; done
+node --input-type=module <<'JS'
+import { readdirSync, readFileSync } from "node:fs";
+import { chromium } from "/opt/program-runner/node_modules/playwright/index.mjs";
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME, headless: false, chromiumSandbox: true });
+const page = await browser.newPage();
+await page.goto("data:text/html,<title>program</title>");
+const codecs = await page.evaluate(() => RTCRtpReceiver.getCapabilities("video").codecs.map((codec) => codec.mimeType));
+if (codecs.includes("video/H264")) {
+  console.log("H264-OK");
+}
+await page.goto("chrome://sandbox");
+console.log(await page.evaluate(() => document.body.innerText));
+for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
+  let args = "";
+  try {
+    args = readFileSync(`/proc/${pid}/cmdline`, "utf8");
+  } catch {
+    continue;
+  }
+  if (args.includes("--no-sandbox")) {
+    console.log("NO-SANDBOX");
+  }
+}
+await browser.close();
+JS
+SCRIPT
+)"
+    echo "$output"
+    for line in FETCHED H264-OK "You are adequately sandboxed."; do
+        assert_contains "$output" "$line"
+    done
+    assert_not_contains "$output" "NO-SANDBOX"
+}
+
 # fake_host [apparmor] [parser] [abi4] [restricted] [unconfined]: a host for
 # install.sh under $WORK_DIR/host, with nsenter running its command here and a
 # parser that rejects a profile with broken-rule in it.
@@ -335,6 +393,20 @@ test_install_reports_the_groups_of_the_hosts_render_nodes() {
     : >"$HOST/dev/dri/card1"
     install_profiles
     assert_eq "$(cat "$WORK_DIR/termination")" "seccomp=installed apparmor=absent publisher_apparmor=absent restrict_userns=absent restrict_unconfined=absent render_gid=$(id -g)"
+}
+
+# The program pod's browser-fetch init container runs as 10001 and keeps the
+# browser it fetched there; a host where that cannot be set up still installs.
+test_install_makes_the_browser_cache_for_the_program_user() {
+    fake_host
+    printf '#!/bin/sh\necho "$@" >>"%s/chown-calls"\n' "$WORK_DIR" >"$WORK_DIR/bin/chown"
+    chmod +x "$WORK_DIR/bin/chown"
+    install_profiles
+    [ -d "$HOST/opt/5stack/studio-program/browser" ] || fail "no browser cache directory"
+    assert_eq "$(cat "$WORK_DIR/chown-calls")" "10001:10001 $HOST/opt/5stack/studio-program/browser"
+
+    printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/chown"
+    install_profiles
 }
 
 # Ubuntu 26.04 restricts unconfined processes too; the api's pod spec

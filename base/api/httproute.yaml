@@ -58,9 +58,15 @@ spec:
         - path:
             type: PathPrefix
             value: /custom-pages
+        # Only the public /plugins paths, never a /plugins prefix. The api
+        # matches paths case-insensitively, so a prefix would also pass
+        # in-cluster routes like /plugins/wallet in any letter case.
         - path:
-            type: PathPrefix
-            value: /plugins
+            type: Exact
+            value: /plugins/authorize
+        - path:
+            type: Exact
+            value: /plugins/detect
         # Broadcast HUD bundles. The game-streamer pod fetches these
         # in-cluster and never touches the gateway, but the panel's import and
         # delete come from a browser, and an OBS browser source may load one

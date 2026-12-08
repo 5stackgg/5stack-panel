@@ -22,6 +22,11 @@ host() {
 
 host sh -c "mkdir -p '$SECCOMP' && cat > '$SECCOMP/.5stack-studio-program.json' && mv '$SECCOMP/.5stack-studio-program.json' '$SECCOMP/5stack-studio-program.json'" <"$PROFILES/seccomp.json"
 
+# The program pod's browser-fetch init container (uid 10001) keeps the browser
+# it fetched here for the node's next program. Without it, each program fetches
+# its own, so this never fails the install.
+host sh -c "mkdir -p '$ROOT/opt/5stack/studio-program/browser' && chown 10001:10001 '$ROOT/opt/5stack/studio-program/browser'" || true
+
 # load_apparmor FILE NAME
 load_apparmor() {
     profile="$(mktemp)"

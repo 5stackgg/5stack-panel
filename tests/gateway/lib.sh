@@ -9,7 +9,7 @@
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEST_ROOT="${TEST_ROOT:-$(cd "$HERE/../.." && pwd)}"
 PREFIX="${PREFIX:-gateway-test}"
-K3S_IMAGE=rancher/k3s:v1.37.2-k3s1@sha256:21ea6e0fac4e3930c2ce8aa40ddd41a8b18cb3e9a0222c030dc005e7e88c4332
+K3S_IMAGE=rancher/k3s:v1.37.3-k3s1@sha256:80bfd663457d6bab8f12c97a6023bd681ceca2a3e9de8279e995665a33a2b956
 # The last k3s that leaves the Gateway API CRDs to whoever installs Traefik;
 # from 1.37 its gateway-api-crd chart installs them. Not named *_IMAGE, so
 # the image-updates workflow leaves it here while K3S_IMAGE moves on.

@@ -83,11 +83,12 @@ spec:
             timeoutSeconds: 10
             failureThreshold: 10
           # Live matches come first: next to no share of a busy node's CPU, and
-          # never more than 3 cores of an idle one.
+          # never more than 3 cores of an idle one. It holds 1 GB idle and 2.3 GB
+          # on the longest recording, which it works through in pieces.
           resources:
             requests:
               cpu: 20m
-              memory: 3Gi
+              memory: 2560Mi
             limits:
               cpu: "3"
-              memory: 5Gi
+              memory: 4Gi

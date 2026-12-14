@@ -171,23 +171,58 @@ cf_fetch_node() {
     rm -rf "$tmp"
 }
 
-cf_read_api_token() {
-    echo
-    echo "    Create a token in Cloudflare for this:"
-    cf_link "https://dash.cloudflare.com/profile/api-tokens"
-    echo "      1. Create Token, then use the \"Edit Cloudflare Workers\" template"
-    echo "      2. Account Resources: your account. Zone Resources: the domain $1 is on"
-    echo "      3. Continue to summary, Create Token, and copy it"
-    echo "    It is only used for this run and is not saved."
-    echo
-    read_masked "    API token: " CLOUDFLARE_API_TOKEN
-    export CLOUDFLARE_API_TOKEN
+# Signs wrangler in from any machine: prints a link that already carries the
+# code wrangler asks for, and waits for it to be approved. Anything wrangler
+# words differently than expected is printed as it is.
+cf_device_login() {
+    wrangler login --device --browser=false 2>&1 | cf_device_link
+    return "${PIPESTATUS[0]}"
 }
 
-# cf_sign_in HOST -- signs wrangler in (asking how when it is not), picks the
-# account and sets CF_TOKEN for the API calls below.
+cf_device_link() {
+    local line url=""
+    while IFS= read -r line; do
+        if [[ "$line" =~ ^[[:space:]]*(https://[^[:space:]]+/device/verify)[[:space:]]*$ ]]; then
+            url="${BASH_REMATCH[1]}"
+        elif [ -z "$url" ]; then
+            case "$line" in
+                "" | "Attempting to login via "* | "To authorize "*", please visit:") ;;
+                *) printf '%s\n' "$line" ;;
+            esac
+        elif [[ "$line" =~ ^[[:space:]]+([A-Za-z0-9-]+)[[:space:]]*$ ]]; then
+            echo "    Open this link and approve it:"
+            echo "${C_STEP}$url?user_code=${BASH_REMATCH[1]}${C_RESET}"
+            url=""
+        elif [ -n "$line" ] && [ "$line" != "and enter the code:" ]; then
+            cf_link "$url"
+            printf '%s\n' "$line"
+            url=""
+        fi
+    done
+    if [ -n "$url" ]; then
+        cf_link "$url"
+    fi
+}
+
+# cf_account_of HOST -- the account HOST's domain is active in, of those this
+# login can use.
+cf_account_of() {
+    local candidate="$1" id
+    while [[ "$candidate" == *.* ]]; do
+        id="$(cf_api GET "/zones?name=$candidate&status=active" | cf_json 'j.result[0]?.account.id')"
+        if [ -n "$id" ]; then
+            echo "$id"
+            return
+        fi
+        candidate="${candidate#*.}"
+    done
+}
+
+# cf_sign_in HOST -- signs wrangler in when it is not, picks the account HOST's
+# domain is in and sets CF_TOKEN for the API calls below. CLOUDFLARE_API_TOKEN
+# in the environment is used instead of signing in.
 cf_sign_in() {
-    local host="$1" whoami choice default=1 count names=() name index
+    local host="$1" whoami count names=() name index
 
     step "Signing in to Cloudflare"
     whoami="$(wrangler whoami --json 2>/dev/null)"
@@ -195,18 +230,7 @@ cf_sign_in() {
         if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
             die "Cloudflare rejected the CLOUDFLARE_API_TOKEN in your environment. Unset or replace it, then run this again."
         fi
-        if [ "$(uname)" = "Darwin" ] || [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; then
-            default=0
-        fi
-        interactive_menu choice "How do you want to sign in to Cloudflare?" "$default" \
-            "Open a browser on this machine" \
-            "Enter a code on another device (servers without a browser)" \
-            "Paste an API token"
-        case "$choice" in
-            0) wrangler login || die "Signing in to Cloudflare failed." ;;
-            1) wrangler login --device --browser=false || die "Signing in to Cloudflare failed." ;;
-            2) cf_read_api_token "$host" ;;
-        esac
+        cf_device_login || die "Signing in to Cloudflare failed. Run this again for a new link."
         whoami="$(wrangler whoami --json 2>/dev/null)"
         if [ "$(echo "$whoami" | cf_json 'j.loggedIn')" != "true" ]; then
             die "Still not signed in to Cloudflare. Run this again to retry."
@@ -216,6 +240,13 @@ cf_sign_in() {
     count="$(echo "$whoami" | cf_json 'j.accounts.length')"
     if [ -z "$count" ] || [ "$count" -eq 0 ]; then
         die "This Cloudflare login has no accounts it can use."
+    fi
+    CF_TOKEN="$(wrangler auth token --json 2>/dev/null | cf_json 'j.token')"
+    if [ -z "$CF_TOKEN" ]; then
+        die "Could not read the Cloudflare token wrangler signed in with."
+    fi
+    if [ -z "$CLOUDFLARE_ACCOUNT_ID" ] && [ "$count" -gt 1 ]; then
+        CLOUDFLARE_ACCOUNT_ID="$(cf_account_of "$host")"
     fi
     if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
         index=0
@@ -234,10 +265,6 @@ cf_sign_in() {
     fi
 
     CF_AUTH_TYPE="$(echo "$whoami" | cf_json 'j.authType')"
-    CF_TOKEN="$(wrangler auth token --json 2>/dev/null | cf_json 'j.token')"
-    if [ -z "$CF_TOKEN" ]; then
-        die "Could not read the Cloudflare token wrangler signed in with."
-    fi
 
     ok "Signed in as $(echo "$whoami" | cf_json 'j.email || "an API token"'), account $CF_ACCOUNT_NAME"
 }
@@ -481,15 +508,15 @@ cf_ensure_routes() {
 # it can only be switched on here when signed in with an API token.
 cf_offer_tiered_cache() {
     local link="https://dash.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/$CF_ZONE_NAME/caching/tiered-cache"
-    local answer response errors setting
+    local response errors setting
 
     step "Smart Tiered Cache"
     if [ "$(cf_api GET "/zones/$CF_ZONE_ID/cache/tiered_cache_smart_topology_enable" | cf_json 'j.result?.value')" = "on" ]; then
         ok "Already on for $CF_ZONE_NAME"
         return
     fi
-    echo "    Recommended: with it on, each file is fetched from your bucket once rather"
-    echo "    than once per Cloudflare location."
+    echo "    With it on, each file is fetched from your bucket once rather than once per"
+    echo "    Cloudflare location."
 
     if [ "$CF_AUTH_TYPE" = "OAuth Token" ]; then
         echo "    Signing in through wrangler can't change cache settings, so turn it on in the"
@@ -498,10 +525,6 @@ cf_offer_tiered_cache() {
         return
     fi
 
-    read -r -p "    Turn it on for $CF_ZONE_NAME? [Y/n] " answer
-    if [[ "$answer" =~ ^[Nn] ]]; then
-        return
-    fi
     for setting in argo/tiered_caching cache/tiered_cache_smart_topology_enable; do
         response="$(cf_api PATCH "/zones/$CF_ZONE_ID/$setting" '{"value":"on"}')"
         errors="$(cf_api_errors "$response")"

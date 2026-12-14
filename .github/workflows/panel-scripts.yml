@@ -94,6 +94,7 @@ jobs:
       - run: bash tests/scripts/cloudflare_setup_test.sh
       - run: bash tests/scripts/backblaze_proxy_test.sh
       - run: bash tests/scripts/cloudflare_node_test.sh
+      - run: bash tests/scripts/cloudflare_sign_in_test.sh
       - run: bash tests/scripts/dev_game_server_test.sh
       - run: bash tests/scripts/gpu_nodes_test.sh
       - run: bash tests/scripts/install_test.sh

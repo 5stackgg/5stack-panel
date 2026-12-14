@@ -29,7 +29,7 @@ run_install() {
 test_a_new_arm_server_is_refused_before_setup() {
     local arch
     setup_panel
-    for arch in aarch64 arm64; do
+    for arch in aarch64 arm64 armv7l; do
         run_install "$arch"
         assert_eq "$STATUS" "1"
         assert_contains "$(cat "$WORK_DIR/output")" "ARM servers aren't supported"

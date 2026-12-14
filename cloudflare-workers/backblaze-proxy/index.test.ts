@@ -903,9 +903,6 @@ describe("backblaze-proxy unsigned reads", () => {
     });
   }
 
-  // A FACEIT demo holds what both teams said, so the api gives its link only to
-  // who may download it. It is one of the uploaded ones, which keep the random
-  // name their upload had; a game server names a demo after its match.
   const UPLOAD = `demos/${MATCH}/${MAP}/9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d.dem`;
 
   for (const [label, path] of [

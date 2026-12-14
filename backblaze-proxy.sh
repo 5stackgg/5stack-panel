@@ -26,6 +26,10 @@
 # several panels. Run it again, where kubectl reaches the panel, after every
 # panel update or rollback and after changing S3_SECRET.
 #
+# Update the panel (./update.sh) before deploying version 3 of the worker, the
+# first that refuses a demo somebody uploaded, as FACEIT's are, without a signed
+# link: an older API does not sign them.
+#
 #   ./backblaze-proxy.sh [hostname]
 
 PANEL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -287,6 +291,9 @@ if [ "$SIGNED_CLIPS_REQUIRED" = true ]; then
 else
     warn "Clips:    signed links not required"
 fi
+warn "Every panel using this worker must be updated (./update.sh) before this: it"
+warn "refuses an uploaded demo, as FACEIT's are, without a link the API signed, and an"
+warn "older API does not sign them."
 read -r -p "    Deploy it? [Y/n] " CONFIRM
 if [[ "$CONFIRM" =~ ^[Nn] ]]; then
     warn "Nothing deployed."

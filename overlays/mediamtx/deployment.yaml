@@ -104,11 +104,13 @@ spec:
             - { name: hls,      containerPort: 8888, protocol: TCP }
             - { name: whip,     containerPort: 8889, protocol: TCP }
             - { name: srt,      containerPort: 8890, protocol: UDP }
+            - { name: playback, containerPort: 9996, protocol: TCP }
             - { name: api,      containerPort: 9997, protocol: TCP }
             - { name: metrics,  containerPort: 9998, protocol: TCP }
             - { name: webrtc,   containerPort: 8189, protocol: UDP }
           volumeMounts:
             - { name: node-config, mountPath: /config }
+            - { name: recordings, mountPath: /recordings }
           # Every WebRTC packet for streams, voice and cameras goes through
           # this one process, on the node that also runs Postgres and the API.
           # No CPU limit: throttling a media relay shows up as jitter.
@@ -120,3 +122,8 @@ spec:
             name: mediamtx-config
         - name: node-config
           emptyDir: {}
+        # Team voice, until the api fetches it when the map ends. Going over
+        # the limit evicts the pod and every stream with it, so it is far past
+        # what a day holds: a player is under 30 MB an hour.
+        - name: recordings
+          emptyDir: { sizeLimit: 20Gi }

@@ -225,6 +225,32 @@ test_no_credential_but_the_api_users_reaches_the_api() {
     expect client 404 "$PRIVATE" api GET 9997 /v3/config/paths/get/probe
 }
 
+# Past authentication the playback server answers 400 for a path with nothing
+# recorded.
+test_recorded_voice_is_played_back_by_the_api_user_alone_and_only_voice() {
+    local subnet user path query="duration=1&format=mp4&start=2026-01-01T00:00:00Z"
+    for subnet in $PRIVATE_NETWORKS; do
+        expect client 400 "$subnet" api GET 9996 "/list?path=$VOICE"
+    done
+    for subnet in $PUBLIC_NETWORKS; do
+        expect client 401 "$subnet" api GET 9996 "/list?path=$VOICE"
+        expect client 401 "$subnet" api GET 9996 "/list?path=$VOICE" "" "X-Forwarded-For: 10.0.0.1" "X-Real-IP: 10.0.0.1"
+        expect node 400 "$subnet" api GET 9996 "/list?path=$VOICE"
+        for user in - relay viewer; do
+            expect client 401 "$subnet" "$user" GET 9996 "/list?path=$VOICE"
+        done
+    done
+    for user in - relay viewer streamer; do
+        expect client 401 "$PRIVATE" "$user" GET 9996 "/list?path=$VOICE"
+        expect client 401 "$PRIVATE" "$user" GET 9996 "/get?path=$VOICE&$query"
+    done
+    for path in "$MATCH" "$CAMERA" "voicecam-$MATCH-76561198000000001" "camera-talk-$MATCH" "studio-$STUDIO" \
+        "$FEED" "x$VOICE" "${VOICE}x" "voice-$MATCH"; do
+        expect client 401 "$PRIVATE" api GET 9996 "/list?path=$path"
+        expect client 401 "$PRIVATE" api GET 9996 "/get?path=$path&$query"
+    done
+}
+
 # Past authentication MediaMTX answers 404 to a read, since nothing publishes,
 # and 400 to a publish, since "v=0" is no offer.
 test_the_viewer_reads_match_streams_and_nothing_else() {

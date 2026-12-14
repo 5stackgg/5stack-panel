@@ -30,6 +30,10 @@ authInternalUsers:
     permissions:
       - action: api
       - action: metrics
+      # Recorded team voice, which only the api may fetch. Not the relay's: it
+      # is let in from any address, and this port is open on the node.
+      - action: playback
+        path: "~^voice-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}-[0-9]+$"
   - user: streamer
     pass:
     ips: []
@@ -91,6 +95,11 @@ webrtcAllowOrigins: ["*"]
 srt: yes
 srtAddress: :8890
 
+# Serves what was recorded, to the api over the Service: no route sends
+# anything here.
+playback: yes
+playbackAddress: :9996
+
 # Nothing publishes or reads over RTSP, RTMP or MoQ: the streamer pushes SRT
 # and browsers use WHIP/WHEP. RTSP and MoQ are on by default, and with
 # hostNetwork every listener here is a port taken on the node.
@@ -101,6 +110,13 @@ moq: no
 pathDefaults:
   source: publisher
   sourceOnDemand: no
+  # Off until the api turns it on for one voice path, while a map is played. It
+  # takes the files away when the map ends, so a day is only for an api that
+  # was down. The api reads times back from the names, hence the microseconds.
+  record: no
+  recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+  recordFormat: fmp4
+  recordDeleteAfter: 1d
 
 paths:
   all_others:

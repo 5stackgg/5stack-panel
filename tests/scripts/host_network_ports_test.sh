@@ -104,7 +104,7 @@ test_a_mediamtx_open_to_any_address_fails() {
     write
     render local-secrets-https
     guard "$WORK_DIR/local-secrets-https.json" && fail "the guard passed: $(cat "$WORK_DIR/guard")"
-    for port in 8888/TCP 8889/TCP 8890/UDP 9997/TCP 9998/TCP; do
+    for port in 8888/TCP 8889/TCP 8890/UDP 9996/TCP 9997/TCP 9998/TCP; do
         assert_contains "$(cat "$WORK_DIR/guard")" "Deployment/mediamtx listens on $port on the host's network"
     done
     assert_contains "$(cat "$WORK_DIR/guard")" "Deployment/mediamtx: authInternalUsers grants any api and publish with no password"

@@ -49,11 +49,6 @@ cf_check_origin "$GAME_STREAM_DOMAIN"
 step "Ready to deploy"
 ok "Worker:  $WORKER_NAME"
 ok "Route:   $GAME_STREAM_DOMAIN/*"
-read -r -p "    Deploy it? [Y/n] " CONFIRM
-if [[ "$CONFIRM" =~ ^[Nn] ]]; then
-    warn "Nothing deployed."
-    exit 0
-fi
 
 step "Deploying the worker"
 if ! wrangler deploy --config "$WORKER_CONFIG" --var "WEB_ORIGIN:https://$WEB_DOMAIN"; then

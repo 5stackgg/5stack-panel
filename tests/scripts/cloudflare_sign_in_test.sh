@@ -33,7 +33,7 @@ EOF
 #!/bin/bash
 cat >/dev/null
 for url; do :; done
-echo "curl $url" >>"$WORK_DIR/calls"
+echo "curl $*" >>"$WORK_DIR/calls"
 case "$url" in
     *"/zones?name=example.test&"*) echo '{"success":true,"result":[{"id":"z1","account":{"id":"a2"}}]}' ;;
     *) echo '{"success":true,"result":[]}' ;;
@@ -156,7 +156,8 @@ test_with_several_accounts_and_no_domain_it_asks_which() {
     assert_contains "$out" "Which Cloudflare account is cf.other.test's domain in?"
 }
 
-# The only question left is offer_update's, which runs the whole panel update.
+# The only yes or no left in these files is offer_update's, which runs the whole
+# panel update.
 test_deploying_a_worker_asks_for_no_confirmation() {
     local script
     for script in playcast-relay.sh stream-relay.sh utils/panel_settings.sh; do
@@ -171,7 +172,7 @@ test_an_api_token_turns_smart_tiered_cache_on_without_asking() {
     out="$(echo n | workers turn_tiered_cache_on)" || fail "the step failed: $out"
 
     assert_contains "$out" "Smart Tiered Cache is on for example.test"
-    assert_contains "$(cat "$WORK_DIR/calls")" "/zones/z1/cache/tiered_cache_smart_topology_enable"
+    assert_contains "$(grep -e "-X PATCH" "$WORK_DIR/calls")" "/zones/z1/cache/tiered_cache_smart_topology_enable"
 }
 
 run_tests

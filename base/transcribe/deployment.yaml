@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transcribe
+  namespace: 5stack
+  labels:
+    app: transcribe
+spec:
+  # Off until an administrator turns transcription on: it takes a few GB of
+  # memory. The api scales it, and puts it back after an update applied this.
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: transcribe
+  template:
+    metadata:
+      labels:
+        app: transcribe
+    spec:
+      priorityClassName: transcribe
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Only needed while the image is private. A panel without the secret pulls
+      # without it.
+      imagePullSecrets:
+        - name: ghcr-pull
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: transcribe
+          image: ghcr.io/5stackgg/transcribe:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 5100
+              protocol: TCP
+          env:
+            - name: OMP_NUM_THREADS
+              value: "3"
+            - name: OPENBLAS_NUM_THREADS
+              value: "3"
+          # With no volume to write to either, nothing of a recording can be
+          # left on disk.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 5100
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5100
+            periodSeconds: 10
+            timeoutSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5100
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 10
+          # Live matches come first: next to no share of a busy node's CPU, and
+          # never more than 3 cores of an idle one.
+          resources:
+            requests:
+              cpu: 20m
+              memory: 3Gi
+            limits:
+              cpu: "3"
+              memory: 5Gi

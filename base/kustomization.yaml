@@ -5,6 +5,7 @@ resources:
   - namespace.yaml
   - api
   - demo-parser
+  - transcribe
   - game-server-node-connector
   - hasura
   - rustfs

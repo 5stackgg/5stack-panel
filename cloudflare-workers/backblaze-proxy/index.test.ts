@@ -219,7 +219,7 @@ describe("backblaze-proxy health", () => {
     assert.deepEqual(json, {
       ok: true,
       worker: "5stack-backblaze-proxy",
-      version: "2",
+      version: "3",
       bucket: "ok",
       code: "AccessDenied",
     });
@@ -853,6 +853,8 @@ describe("backblaze-proxy unsigned reads", () => {
     "demos/4f1e2d3c/5b6a4798/match.dem",
     `demo?file=${encodeURIComponent("demos/4f1e2d3c/5b6a4798/match.dem")}&v=1`,
     `demo?file=${encodeURIComponent("demos/4f1e2d3c/5b6a4798/playback/playback.v3.abc.json.gz")}&v=1`,
+    "demos/4f1e2d3c-5b6a-4798-8a7b-6c5d4e3f2a1b/0b7c7d0e-2a5e-4c3b-9d7c-1f0e2d3c4b5a/4f1e2d3c5b6a47988a7b6c5d4e3f2a1b_0b7c7d0e2a5e4c3b9d7c1f0e2d3c4b5a_20261214-2030-de_mirage.dem",
+    "demos/4f1e2d3c-5b6a-4798-8a7b-6c5d4e3f2a1b/0b7c7d0e-2a5e-4c3b-9d7c-1f0e2d3c4b5a/playback.v9.1780000000000.json.gz",
     "maps/latest.json",
     "maps/25537370/de_mirage.tri.gz",
     "landing/install-51dadfe6.mp4",
@@ -900,6 +902,43 @@ describe("backblaze-proxy unsigned reads", () => {
       assert.equal(upstream.mock.callCount(), 0);
     });
   }
+
+  // A FACEIT demo holds what both teams said, so the api gives its link only to
+  // who may download it. It is one of the uploaded ones, which keep the random
+  // name their upload had; a game server names a demo after its match.
+  const UPLOAD = `demos/${MATCH}/${MAP}/9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d.dem`;
+
+  for (const [label, path] of [
+    ["the link it used to have", `demo?file=${UPLOAD}&v=1780000000`],
+    ["the same, escaped", `demo?file=${encodeURIComponent(UPLOAD)}&v=1`],
+    ["its path alone", UPLOAD],
+    ["a link signed for another", `demo?file=${UPLOAD}&v=1&${signed("demos/0b7c.dem")}`],
+    ["a link that ran out", `demo?file=${UPLOAD}&v=1&${signed(UPLOAD, 1780000000)}`],
+  ]) {
+    for (const held of [false, true]) {
+      it(`refuses an uploaded demo on ${label}${held ? ", with a copy at the edge too" : ""}`, async () => {
+        if (held) {
+          (globalThis as any).caches.default.match = async () =>
+            new Response("demo", { status: 200 });
+        }
+
+        const response = await send(path);
+
+        assert.equal(response.status, 403);
+        assert.equal(response.headers.get("Cache-Control"), "no-store");
+        assert.equal(upstream.mock.callCount(), 0);
+      });
+    }
+  }
+
+  it("serves an uploaded demo on the link signed for it", async () => {
+    const response = await send(
+      `demo?file=${UPLOAD}&v=1&${signed(UPLOAD)}`,
+    );
+
+    assert.equal(response.status, 200);
+    assert.equal(upstream.mock.callCount(), 1);
+  });
 
   it("serves any other file on a link signed for it", async () => {
     const key = "scans/orphaned-objects.latest.json";

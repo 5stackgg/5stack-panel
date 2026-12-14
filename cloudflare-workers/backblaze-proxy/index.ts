@@ -129,8 +129,9 @@ async function health(env: {
       ok: bucket === "ok",
       worker: "5stack-backblaze-proxy",
       // 2: types pinned by extension and keys that resolve elsewhere refused.
+      // 3: uploaded demos only on a signed link.
       // The panel's settings call an older worker out of date.
-      version: "2",
+      version: "3",
       bucket,
       code,
     },
@@ -269,19 +270,28 @@ function cacheableUrl(url: URL): string {
 const SIGNED_PREFIX = "clips/";
 const FILE_URL_KEY_LABEL = "5stack-file-url-v1";
 
-// What 5stack reads through the worker without a signed link: demos and their
-// playback (api demo_url / playback_url, as /demo?file=), map assets (api
-// MapAssetsService.MAPS_HOST, the web's map loaders) and the landing page's
-// media (web LandingInstallVideo, docs). Everything else, from event media and
-// chat attachments to demo uploads and scan reports, is served by the api after
-// its own checks, so the worker answers it only on a signed link. clips/ is
-// signed too, once REQUIRE_SIGNED_CLIPS says the panel's api signs them.
+// What 5stack reads through the worker without a signed link: a game server's
+// demos and the playback of any demo (api demo_url / playback_url, as
+// /demo?file=), map assets (api MapAssetsService.MAPS_HOST, the web's map
+// loaders) and the landing page's media (web LandingInstallVideo, docs).
+// Everything else, from event media and chat attachments to demo uploads and
+// scan reports, is served by the api after its own checks, so the worker answers
+// it only on a signed link. clips/ is signed too, once REQUIRE_SIGNED_CLIPS says
+// the panel's api signs them.
 const UNSIGNED_PREFIXES = ["demos/", "maps/", "landing/"];
 // Demos and playback stored before api#262 (2026-05-29) under
 // <match>/<map>/demos/<file> and <match>/<match map>/playback/<file>: their
 // rows still link these keys, and nothing moved them.
 const LEGACY_DEMO_KEY =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(demos|playback)\/[A-Za-z0-9._-]+$/;
+
+// A demo somebody uploaded keeps the random name its upload had, where a game
+// server names its own after the match. FACEIT's come this way and hold what
+// both teams said, so the api gives a link only to who may download one (api
+// can_download_demos.sql). Nothing in the key tells them from Valve's, whose
+// links it signs for everyone.
+const UPLOADED_DEMO =
+  /^demos\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.dem$/i;
 
 const fileUrlKeys = new Map<string, Promise<CryptoKey>>();
 
@@ -316,6 +326,9 @@ function fileUrlKey(secret: string): Promise<CryptoKey> {
 }
 
 function requiresSignature(key: string, signedClips: boolean): boolean {
+  if (UPLOADED_DEMO.test(key)) {
+    return true;
+  }
   if (
     UNSIGNED_PREFIXES.some((prefix) => key.startsWith(prefix)) ||
     LEGACY_DEMO_KEY.test(key)

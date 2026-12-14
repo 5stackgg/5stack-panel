@@ -1,6 +1,16 @@
 #!/bin/bash
 
 PANEL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$PANEL_DIR/utils/colors.sh"
+
+case "$(uname -m)" in
+    aarch64 | arm*)
+        if [ ! -f "${K3S_KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}" ]; then
+            die "ARM servers aren't supported. Use a server with an x86_64 (Intel or AMD) CPU. Nothing was installed."
+        fi
+        ;;
+esac
+
 source "$PANEL_DIR/utils/utils.sh" "$@"
 check_sudo
 

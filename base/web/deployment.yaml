@@ -44,6 +44,12 @@ spec:
               memory: "4Gi"
           ports:
             - containerPort: 3000
+          # Traefik learns that a pod is stopping a moment after the pod does,
+          # and sends it visitors until then.
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "10"]
           startupProbe:
             httpGet:
               path: /api/healthz

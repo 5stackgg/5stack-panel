@@ -291,9 +291,9 @@ if [ "$SIGNED_CLIPS_REQUIRED" = true ]; then
 else
     warn "Clips:    signed links not required"
 fi
-warn "Update every other panel using this worker too (./update.sh): it refuses an"
-warn "uploaded demo, as FACEIT's are, without a link the API signed, and an older API"
-warn "does not sign them."
+warn "Every panel using this worker, this one included, must be updated (./update.sh):"
+warn "it refuses an uploaded demo, as FACEIT's are, without a link the API signed, and"
+warn "an older API does not sign them."
 
 step "Deploying the worker"
 if ! wrangler deploy --config "$WORKER_DIR/wrangler.toml" "${VARS[@]}"; then

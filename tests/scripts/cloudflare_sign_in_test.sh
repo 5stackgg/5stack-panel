@@ -42,6 +42,8 @@ EOF
     chmod +x "$WORK_DIR/bin/npx" "$WORK_DIR/bin/curl"
 }
 
+unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+
 ONE='[{"id":"a1","name":"Mine"}]'
 TWO='[{"id":"a1","name":"Mine"},{"id":"a2","name":"Team"}]'
 DEVICE='
@@ -59,11 +61,11 @@ and enter the code:
 You have 5 minutes to approve this request.
 Successfully logged in.'
 
-# Signs in for cf.example.test with nothing to answer a question with.
-sign_in() {
+# Runs a command with the workers' functions loaded and wrangler and Cloudflare
+# stubbed.
+workers() {
     stub
     (
-        unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
         export PATH="$WORK_DIR/bin:$PATH" ACCOUNTS="${ACCOUNTS:-$ONE}" LOGIN_OUTPUT="${LOGIN_OUTPUT-$DEVICE}" LOGIN_STATUS="${LOGIN_STATUS:-0}"
         # shellcheck source=utils/colors.sh
         source "$TEST_ROOT/utils/colors.sh"
@@ -71,9 +73,23 @@ sign_in() {
         source "$TEST_ROOT/utils/interactive_select.sh"
         # shellcheck source=utils/cloudflare_workers.sh
         source "$TEST_ROOT/utils/cloudflare_workers.sh"
-        cf_sign_in cf.example.test </dev/null 2>&1
-        echo "account $CLOUDFLARE_ACCOUNT_ID"
+        "$@" 2>&1
     )
+}
+
+# Signs in for cf.$DOMAIN, example.test unless set, with nothing to answer a
+# question with.
+sign_in() {
+    workers sign_in_and_name_the_account </dev/null
+}
+
+sign_in_and_name_the_account() {
+    cf_sign_in "cf.${DOMAIN:-example.test}"
+    echo "account $(printenv CLOUDFLARE_ACCOUNT_ID)"
+}
+
+turn_tiered_cache_on() {
+    CF_ZONE_ID=z1 CF_ZONE_NAME=example.test CF_AUTH_TYPE="API Token" CF_TOKEN=token-1 cf_offer_tiered_cache
 }
 
 test_signing_in_is_one_link_that_carries_the_code() {
@@ -121,12 +137,41 @@ test_with_several_accounts_the_one_with_the_domain_is_used() {
     assert_not_contains "$out" "Which Cloudflare account"
 }
 
+test_a_code_the_link_cannot_carry_is_shown_with_what_to_do_with_it() {
+    local out
+    out="$(LOGIN_OUTPUT="${DEVICE/6gXDUqne/AB.12}" sign_in)" || fail "signing in failed: $out"
+
+    assert_contains "$out" "and enter the code:"
+    assert_contains "$out" "AB.12"
+    assert_not_contains "$out" "user_code="
+}
+
+test_a_last_line_without_a_line_ending_is_shown() {
+    assert_eq "$(printf 'fatal: boom' | workers cf_device_link)" "fatal: boom"
+}
+
+test_with_several_accounts_and_no_domain_it_asks_which() {
+    local out
+    out="$(ACCOUNTS="$TWO" DOMAIN=other.test sign_in)" || fail "signing in failed: $out"
+    assert_contains "$out" "Which Cloudflare account is cf.other.test's domain in?"
+}
+
+# The only question left is offer_update's, which runs the whole panel update.
 test_deploying_a_worker_asks_for_no_confirmation() {
     local script
-    for script in backblaze-proxy.sh playcast-relay.sh stream-relay.sh; do
-        assert_contains "$(cat "$TEST_ROOT/$script")" "wrangler deploy"
-        assert_not_contains "$(cat "$TEST_ROOT/$script")" "Deploy it?"
+    for script in playcast-relay.sh stream-relay.sh utils/panel_settings.sh; do
+        assert_eq "$(grep -cE 'read .*-p|interactive_menu ' "$TEST_ROOT/$script")" "0"
     done
+    assert_eq "$(grep -E '\[[Yy]/[Nn]\]' "$TEST_ROOT/backblaze-proxy.sh" | grep -cv 'Run ./update.sh now')" "0"
+    assert_eq "$(grep -cE '\[[Yy]/[Nn]\]' "$TEST_ROOT/utils/cloudflare_workers.sh")" "0"
+}
+
+test_an_api_token_turns_smart_tiered_cache_on_without_asking() {
+    local out
+    out="$(echo n | workers turn_tiered_cache_on)" || fail "the step failed: $out"
+
+    assert_contains "$out" "Smart Tiered Cache is on for example.test"
+    assert_contains "$(cat "$WORK_DIR/calls")" "/zones/z1/cache/tiered_cache_smart_topology_enable"
 }
 
 run_tests

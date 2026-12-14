@@ -180,8 +180,8 @@ cf_device_login() {
 }
 
 cf_device_link() {
-    local line url=""
-    while IFS= read -r line; do
+    local line url="" ask=""
+    while IFS= read -r line || [ -n "$line" ]; do
         if [[ "$line" =~ ^[[:space:]]*(https://[^[:space:]]+/device/verify)[[:space:]]*$ ]]; then
             url="${BASH_REMATCH[1]}"
         elif [ -z "$url" ]; then
@@ -193,8 +193,11 @@ cf_device_link() {
             echo "    Open this link and approve it:"
             echo "${C_STEP}$url?user_code=${BASH_REMATCH[1]}${C_RESET}"
             url=""
-        elif [ -n "$line" ] && [ "$line" != "and enter the code:" ]; then
+        elif [ "$line" = "and enter the code:" ]; then
+            ask="$line"
+        elif [ -n "$line" ]; then
             cf_link "$url"
+            [ -z "$ask" ] || printf '%s\n' "$ask"
             printf '%s\n' "$line"
             url=""
         fi

@@ -7,6 +7,7 @@ on:
       - custom.sh
       - debug.sh
       - dev.sh
+      - install.sh
       - plugin.sh
       - service.sh
       - setup-gpu-nodes.sh
@@ -42,6 +43,7 @@ on:
       - custom.sh
       - debug.sh
       - dev.sh
+      - install.sh
       - plugin.sh
       - service.sh
       - setup-gpu-nodes.sh
@@ -94,6 +96,7 @@ jobs:
       - run: bash tests/scripts/cloudflare_node_test.sh
       - run: bash tests/scripts/dev_game_server_test.sh
       - run: bash tests/scripts/gpu_nodes_test.sh
+      - run: bash tests/scripts/install_test.sh
       - run: bash tests/scripts/service_test.sh
       - run: bash tests/scripts/postgres_backup_test.sh
       - run: bash tests/scripts/timescaledb_pod_test.sh

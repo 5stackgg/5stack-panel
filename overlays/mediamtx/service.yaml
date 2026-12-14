@@ -13,3 +13,5 @@ spec:
     - { name: whip, port: 8889, targetPort: 8889, protocol: TCP }
     - { name: srt,  port: 8890, targetPort: 8890, protocol: UDP }
     - { name: api,  port: 9997, targetPort: 9997, protocol: TCP }
+    # Recorded voice, for the api. Cluster only: httproute.yaml never names it.
+    - { name: playback, port: 9996, targetPort: 9996, protocol: TCP }

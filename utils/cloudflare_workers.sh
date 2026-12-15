@@ -221,18 +221,68 @@ cf_account_of() {
     done
 }
 
-# cf_sign_in HOST -- signs wrangler in when it is not, picks the account HOST's
-# domain is in and sets CF_TOKEN for the API calls below. CLOUDFLARE_API_TOKEN
-# in the environment is used instead of signing in.
+# cf_key_works HOST -- whether CLOUDFLARE_API_TOKEN can put a Worker on HOST:
+# it finds HOST's domain and can read the account's Workers and the domain's
+# Worker routes. Sets CLOUDFLARE_ACCOUNT_ID and CF_ACCOUNT_NAME, or says why
+# not in CF_KEY_PROBLEM.
+cf_key_works() {
+    local candidate="$1" response errors zone="" zone_id account_id
+
+    CF_TOKEN="$CLOUDFLARE_API_TOKEN"
+    while [[ "$candidate" == *.* ]]; do
+        response="$(cf_api GET "/zones?name=$candidate&status=active")"
+        errors="$(cf_api_errors "$response")"
+        if [ -n "$errors" ]; then
+            CF_KEY_PROBLEM="$errors"
+            return 1
+        fi
+        zone="$(echo "$response" | cf_json '[j.result[0].id, j.result[0].account.id, j.result[0].account.name].join("\n")')"
+        if [ -n "$zone" ]; then
+            break
+        fi
+        candidate="${candidate#*.}"
+    done
+    if [ -z "$zone" ]; then
+        CF_KEY_PROBLEM="it can't reach $1's domain"
+        return 1
+    fi
+    { read -r zone_id; read -r account_id; read -r CF_ACCOUNT_NAME; } <<<"$zone"
+    errors="$(cf_api_errors "$(cf_api GET "/accounts/$account_id/workers/scripts")")"
+    if [ -n "$errors" ]; then
+        CF_KEY_PROBLEM="it can't deploy Workers: $errors"
+        return 1
+    fi
+    errors="$(cf_api_errors "$(cf_api GET "/zones/$zone_id/workers/routes")")"
+    if [ -n "$errors" ]; then
+        CF_KEY_PROBLEM="it can't add Worker routes on $candidate: $errors"
+        return 1
+    fi
+    CLOUDFLARE_ACCOUNT_ID="$account_id"
+}
+
+# cf_sign_in HOST -- picks the account HOST's domain is in and sets CF_TOKEN for
+# the API calls below. A CLOUDFLARE_API_TOKEN that can put the Worker on HOST,
+# the panel's own or one in the environment, is used as it is; otherwise
+# wrangler is signed in when it is not.
 cf_sign_in() {
-    local host="$1" whoami count names=() name index
+    local host="$1" given_account="$CLOUDFLARE_ACCOUNT_ID" whoami count names=() name index
 
     step "Signing in to Cloudflare"
+    if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+        if cf_key_works "$host"; then
+            export CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            CF_AUTH_TYPE="API Token"
+            ok "Using the Cloudflare key, account $CF_ACCOUNT_NAME"
+            return
+        fi
+        warn "The Cloudflare key can't deploy a Worker on $host ($CF_KEY_PROBLEM)."
+        warn "Signing in instead."
+        unset CLOUDFLARE_API_TOKEN CF_TOKEN
+        CLOUDFLARE_ACCOUNT_ID="$given_account"
+    fi
+
     whoami="$(wrangler whoami --json 2>/dev/null)"
     if [ "$(echo "$whoami" | cf_json 'j.loggedIn')" != "true" ]; then
-        if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
-            die "Cloudflare rejected the CLOUDFLARE_API_TOKEN in your environment. Unset or replace it, then run this again."
-        fi
         cf_device_login || die "Signing in to Cloudflare failed. Run this again for a new link."
         whoami="$(wrangler whoami --json 2>/dev/null)"
         if [ "$(echo "$whoami" | cf_json 'j.loggedIn')" != "true" ]; then

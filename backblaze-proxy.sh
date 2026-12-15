@@ -38,6 +38,7 @@ source "$PANEL_DIR/utils/interactive_select.sh"
 source "$PANEL_DIR/utils/print_domains_and_hosts.sh"
 source "$PANEL_DIR/utils/update_env_var.sh"
 source "$PANEL_DIR/utils/cloudflare_workers.sh"
+source "$PANEL_DIR/utils/cloudflare_setup.sh"
 source "$PANEL_DIR/utils/signed_clip_links.sh"
 source "$PANEL_DIR/utils/panel_settings.sh"
 
@@ -246,6 +247,7 @@ while true; do
     WORKER_HOST=""
 done
 
+cf_load_token
 cf_sign_in "$WORKER_HOST"
 
 step "Finding $WORKER_HOST in Cloudflare"

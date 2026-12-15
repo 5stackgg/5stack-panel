@@ -75,6 +75,8 @@ cf_reverse_proxy() {
     [ "$REVERSE_PROXY" = true ]
 }
 
+# cf_load_token -- CLOUDFLARE_API_TOKEN from the environment, else the key 5Stack
+# keeps for the panel, from its secrets or Vault.
 cf_load_token() {
     if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
         return 0

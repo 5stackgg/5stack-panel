@@ -6,13 +6,15 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # An npx that answers as wrangler does: signed out until `login` is approved,
 # with $ACCOUNTS as the login's accounts, and a login that prints $LOGIN_OUTPUT
 # and ends with $LOGIN_STATUS. A curl that knows one zone, example.test, in
-# account a2. Both keep what they were asked in $WORK_DIR/calls.
+# account a2, and refuses the key bad-key, and dns-only for Workers. Both keep
+# what they were asked in $WORK_DIR/calls.
 stub() {
     mkdir -p "$WORK_DIR/bin"
     cat >"$WORK_DIR/bin/npx" <<'EOF'
 #!/bin/bash
 shift 2
 echo "wrangler $*" >>"$WORK_DIR/calls"
+[ -z "${CLOUDFLARE_API_TOKEN:-}" ] || echo "wrangler was given a key" >>"$WORK_DIR/calls"
 case "$*" in
     "whoami --json")
         if [ -e "$WORK_DIR/signed-in" ]; then
@@ -31,11 +33,14 @@ esac
 EOF
     cat >"$WORK_DIR/bin/curl" <<'EOF'
 #!/bin/bash
-cat >/dev/null
+auth="$(cat)"
 for url; do :; done
 echo "curl $*" >>"$WORK_DIR/calls"
-case "$url" in
-    *"/zones?name=example.test&"*) echo '{"success":true,"result":[{"id":"z1","account":{"id":"a2"}}]}' ;;
+refuse() { echo "{\"success\":false,\"errors\":[{\"message\":\"$1\"}]}"; }
+case "$auth:$url" in
+    *bad-key*) refuse "Invalid API Token" ;;
+    *dns-only*/workers/scripts) refuse "Authentication error" ;;
+    *"/zones?name=example.test&"*) echo '{"success":true,"result":[{"id":"z1","account":{"id":"a2","name":"Team"}}]}' ;;
     *) echo '{"success":true,"result":[]}' ;;
 esac
 EOF
@@ -83,9 +88,13 @@ sign_in() {
     workers sign_in_and_name_the_account </dev/null
 }
 
+# $KEY stands for the panel's Cloudflare key, which cf_load_token leaves
+# unexported.
 sign_in_and_name_the_account() {
+    CLOUDFLARE_API_TOKEN="${KEY:-}"
     cf_sign_in "cf.${DOMAIN:-example.test}"
     echo "account $(printenv CLOUDFLARE_ACCOUNT_ID)"
+    echo "key for wrangler $(printenv CLOUDFLARE_API_TOKEN)"
 }
 
 turn_tiered_cache_on() {
@@ -173,6 +182,53 @@ test_an_api_token_turns_smart_tiered_cache_on_without_asking() {
 
     assert_contains "$out" "Smart Tiered Cache is on for example.test"
     assert_contains "$(grep -e "-X PATCH" "$WORK_DIR/calls")" "/zones/z1/cache/tiered_cache_smart_topology_enable"
+}
+
+test_a_key_that_can_deploy_the_worker_is_used_without_signing_in() {
+    local out
+    out="$(KEY=good-key sign_in)" || fail "signing in failed: $out"
+
+    assert_contains "$out" "Using the Cloudflare key, account Team"
+    assert_contains "$out" "account a2"
+    assert_contains "$out" "key for wrangler good-key"
+    assert_contains "$(cat "$WORK_DIR/calls")" "/accounts/a2/workers/scripts"
+    assert_contains "$(cat "$WORK_DIR/calls")" "/zones/z1/workers/routes"
+    assert_not_contains "$(cat "$WORK_DIR/calls")" "wrangler"
+}
+
+test_a_key_cloudflare_refuses_falls_back_to_the_link() {
+    local out
+    out="$(KEY=bad-key sign_in)" || fail "signing in failed: $out"
+
+    assert_contains "$out" "The Cloudflare key can't deploy a Worker on cf.example.test (Invalid API Token)."
+    assert_contains "$out" "Signing in instead."
+    assert_contains "$out" "verify?user_code=6gXDUqne"
+    assert_contains "$out" "account a1"
+    assert_eq "$(tail -n 1 <<<"$out")" "key for wrangler "
+    assert_not_contains "$(cat "$WORK_DIR/calls")" "wrangler was given a key"
+}
+
+test_a_key_that_cannot_deploy_workers_falls_back_to_the_link() {
+    local out
+    out="$(KEY=dns-only sign_in)" || fail "signing in failed: $out"
+
+    assert_contains "$out" "(it can't deploy Workers: Authentication error)."
+    assert_contains "$out" "verify?user_code=6gXDUqne"
+}
+
+test_a_key_that_cannot_reach_the_domain_falls_back_to_the_link() {
+    local out
+    out="$(KEY=good-key DOMAIN=other.test sign_in)" || fail "signing in failed: $out"
+
+    assert_contains "$out" "(it can't reach cf.other.test's domain)."
+    assert_contains "$out" "verify?user_code=6gXDUqne"
+}
+
+test_the_worker_scripts_try_the_panel_s_key_before_signing_in() {
+    local script
+    for script in backblaze-proxy.sh playcast-relay.sh; do
+        assert_contains "$(grep -A1 '^cf_load_token$' "$TEST_ROOT/$script")" "cf_sign_in"
+    done
 }
 
 run_tests

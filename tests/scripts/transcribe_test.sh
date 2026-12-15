@@ -66,7 +66,7 @@ variables = {variable["name"]: variable["value"] for variable in gpu_container["
 assert variables["NVIDIA_DRIVER_CAPABILITIES"] == "compute,utility", variables
 def gib(value):
     return float(value[:-2]) / (1024 if value.endswith("Mi") else 1)
-assert gib(gpu_container["resources"]["requests"]["memory"]) <= 0.5, gpu_container["resources"]
+assert gib(gpu_container["resources"]["requests"]["memory"]) <= 0.25, gpu_container["resources"]
 '
 }
 

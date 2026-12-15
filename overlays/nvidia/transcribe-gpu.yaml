@@ -86,13 +86,11 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 10
             failureThreshold: 10
-          # Measured on an RTX 3080: 0.7 GB idle, 1.8 GB at most, and 1.3 GB of
-          # the GPU's memory. Like the CPU one it asks for less than it holds
-          # idle, so the kubelet evicts it before the game servers.
+          # Below every model's idle memory, so it is evicted before the games.
           resources:
             requests:
               cpu: 20m
-              memory: 384Mi
+              memory: 256Mi
             limits:
               cpu: "2"
               memory: 4Gi

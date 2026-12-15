@@ -126,6 +126,25 @@ cf_zone() {
     return 1
 }
 
+# cf_pending_zone HOST -- "ZONE STATUS NAMESERVERS..." for the zone HOST is in,
+# when Cloudflare is still waiting for its nameservers. A moved zone isn't: its
+# nameservers already point at another account.
+cf_pending_zone() {
+    local candidate zone
+    candidate="$(cf_lower "$1")"
+    while [[ "$candidate" == *.* ]]; do
+        if [ -z "$CLOUDFLARE_ZONE" ] || [ "$candidate" = "$(cf_lower "$CLOUDFLARE_ZONE")" ]; then
+            zone="$(cfa GET "/zones?name=$candidate" | jq -r 'first(.result[]? | select(.status == "pending" or .status == "initializing")) | "\(.name) \(.status) \((.name_servers // []) | join(" "))"' 2>/dev/null)"
+            if [ -n "$zone" ]; then
+                printf '%s\n' "$zone"
+                return 0
+            fi
+        fi
+        candidate="${candidate#*.}"
+    done
+    return 1
+}
+
 cf_covered() {
     local host="$1" zone="$2" zone_id="$3" rel packs
     if [ "$host" = "$zone" ]; then
@@ -785,7 +804,7 @@ cf_allowed() {
 }
 
 cf_stream_relay() {
-    local host zone found zone_id zone_name account out blocked
+    local host zone found pending status nameservers zone_id zone_name account out blocked
     host="$(cf_lower "$GAME_STREAM_DOMAIN")"
     if [ -z "$host" ]; then
         err "The panel has no stream address (GAME_STREAM_DOMAIN), so there is nothing to relay."
@@ -799,6 +818,14 @@ cf_stream_relay() {
     found=$?
     if [ "$found" = 2 ] && ! cfa_denied <<<"$zone"; then
         err "Could not look $host up in Cloudflare: $(cfa_errors <<<"$zone")"
+        return 1
+    fi
+    if [ "$found" = 1 ] && pending="$(cf_pending_zone "$host")"; then
+        read -r zone_name status nameservers <<<"$pending"
+        err "$zone_name is in Cloudflare but not active yet (status: $status)."
+        err "Cloudflare is waiting for its nameservers to be changed at your registrar to:"
+        err "  $nameservers"
+        err "Once the dashboard shows it as Active, run this again."
         return 1
     fi
     if [ "$found" != 0 ]; then

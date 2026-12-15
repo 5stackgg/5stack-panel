@@ -35,6 +35,7 @@ test_every_panel_has_it_and_it_is_off() {
 assert deployment["replicas"] == 0, deployment["replicas"]
 assert container["image"] == "ghcr.io/5stackgg/transcribe:latest", container["image"]
 assert container["imagePullPolicy"] == "Always", container
+assert "imagePullSecrets" not in pod, pod["imagePullSecrets"]
 '
 }
 

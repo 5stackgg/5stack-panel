@@ -25,8 +25,8 @@
 # HTTPS. Behind the operator's own reverse proxy (REVERSE_PROXY=true) the panel
 # issues no certificates, so none of that is set up or checked, and a host goes
 # back to DNS-only only when Cloudflare can't reach the origin. With
-# CLOUDFLARE_ZONE set, only that zone is used. Exits 4 when Cloudflare refuses
-# the token, or the stream relay's token can't reach its zone or deploy a Worker.
+# CLOUDFLARE_ZONE set, only that zone is used. Exits 4 when Cloudflare turns the
+# token away, or the stream relay's token can't reach its zone or deploy a Worker.
 
 CF_SETUP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${PANEL_DIR:=$(cd "$CF_SETUP_DIR/.." && pwd)}"
@@ -719,6 +719,7 @@ cf_upload_worker() {
     rm -rf "$dir"
     if ! cfa_ok <<<"$response"; then
         err "Cloudflare refused the stream relay Worker: $(cfa_errors <<<"$response")"
+        cfa_denied <<<"$response" && return 4
         return 1
     fi
 }
@@ -744,6 +745,7 @@ cf_relay_route() {
     fi
     cfa_ok <<<"$response" || {
         err "Could not route $pattern to the stream relay Worker: $(cfa_errors <<<"$response")"
+        cfa_denied <<<"$response" && return 4
         return 1
     }
 }
@@ -759,18 +761,20 @@ cf_relay_answers() {
     return 1
 }
 
-cf_can_deploy() {
-    local account="$1" zone_id="$2" zone_name="$3" response
-    response="$(cfa GET "/accounts/$account/workers/scripts")"
-    if ! cfa_ok <<<"$response"; then
-        err "This token can't deploy Workers: $(cfa_errors <<<"$response")"
-        return 1
+# cf_allowed WHAT PATH -- fails with 4 when Cloudflare turns the token away on
+# PATH, and 1 when it doesn't answer.
+cf_allowed() {
+    local response
+    response="$(cfa GET "$2")"
+    if cfa_ok <<<"$response"; then
+        return 0
     fi
-    response="$(cfa GET "/zones/$zone_id/workers/routes")"
-    if ! cfa_ok <<<"$response"; then
-        err "This token can't add Worker routes on $zone_name: $(cfa_errors <<<"$response")"
-        return 1
+    if cfa_denied <<<"$response"; then
+        err "This token can't $1: $(cfa_errors <<<"$response")"
+        return 4
     fi
+    err "Could not check that this token can $1: $(cfa_errors <<<"$response")"
+    return 1
 }
 
 cf_stream_relay() {
@@ -785,25 +789,27 @@ cf_stream_relay() {
         return 1
     fi
     zone="$(cf_zone "$host")" || {
+        cf_allowed "read zones" "/zones?per_page=1" || return
         err "$host isn't in a Cloudflare zone this token can read."
         return 4
     }
     read -r zone_id zone_name _ <<<"$zone"
+    if ! cf_covered "$host" "$zone_name" "$zone_id"; then
+        err "$host is deeper than Cloudflare's free certificate covers, so a Worker can't serve it."
+        return 1
+    fi
     account="$(cfa GET "/zones/$zone_id" | jq -r '.result.account.id // empty')"
     if [ -z "$account" ]; then
         err "Could not read which Cloudflare account $zone_name is in."
         return 1
     fi
-    cf_can_deploy "$account" "$zone_id" "$zone_name" || return 4
-    if ! cf_covered "$host" "$zone_name" "$zone_id"; then
-        err "$host is deeper than Cloudflare's free certificate covers, so a Worker can't serve it."
-        return 1
-    fi
+    cf_allowed "deploy Workers" "/accounts/$account/workers/scripts" || return
+    cf_allowed "add Worker routes on $zone_name" "/zones/$zone_id/workers/routes" || return
     cf_ready || return 1
     cf_public_ip || return 1
-    cf_upload_worker "$account" || return 1
+    cf_upload_worker "$account" || return
     ok "Worker $CF_RELAY_WORKER deployed"
-    cf_relay_route "$zone_id" "$host/*" || return 1
+    cf_relay_route "$zone_id" "$host/*" || return
     ok "Route $host/* → $CF_RELAY_WORKER"
     cf_rules || return 1
     out="$(cf_sync_host "$zone_id" "$host" true false)" || return 1
@@ -849,7 +855,8 @@ cloudflare_setup() {
     response="$(cfa GET "/zones?per_page=1")"
     if ! cfa_ok <<<"$response"; then
         err "Cloudflare refused the API token: $(cfa_errors <<<"$response")"
-        return 4
+        cfa_denied <<<"$response" && return 4
+        return 1
     fi
     case "$command" in
         plan)

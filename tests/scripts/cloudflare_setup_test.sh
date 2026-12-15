@@ -709,6 +709,27 @@ test_the_stream_relay_names_a_token_that_cannot_add_worker_routes() {
     assert_eq "$(jq '.workers // {} | length' "$WORK_DIR/cf-state.json")" 0
 }
 
+test_the_stream_relay_names_a_token_that_can_read_workers_but_not_deploy_one() {
+    panel_at example.gg
+    zone example.gg
+    state '.errors = {"PUT /accounts/acct1/workers/scripts/5stack-stream-relay": 10000}'
+    cf stream-relay >"$WORK_DIR/out" 2>&1
+    assert_eq "$?" 4
+    assert_contains "$(cat "$WORK_DIR/out")" "Cloudflare refused the stream relay Worker: error 10000"
+}
+
+test_the_stream_relay_stops_when_cloudflare_does_not_answer_and_never_blames_the_token() {
+    panel_at example.gg
+    zone example.gg
+    state '.errors = {"GET /accounts/acct1/workers/scripts": 10013}'
+    cf stream-relay >"$WORK_DIR/out" 2>&1
+    assert_eq "$?" 1
+    assert_contains "$(cat "$WORK_DIR/out")" "Could not check that this token can deploy Workers: error 10013"
+    state '.errors = {"GET /zones": 10013}'
+    cf stream-relay >"$WORK_DIR/out" 2>&1
+    assert_eq "$?" 1
+}
+
 test_the_stream_relay_names_a_token_for_another_domain_or_one_cloudflare_refuses() {
     panel_at example.gg
     zone other.gg
@@ -724,6 +745,7 @@ test_the_stream_relay_names_a_token_for_another_domain_or_one_cloudflare_refuses
 test_the_stream_relay_needs_a_name_the_free_certificate_covers() {
     panel_at panel.example.gg
     zone example.gg
+    state '.no_workers_write = true'
     cf stream-relay >"$WORK_DIR/out" 2>&1
     assert_eq "$?" 1
     assert_contains "$(cat "$WORK_DIR/out")" "deeper than Cloudflare's free certificate"
@@ -778,7 +800,8 @@ test_stream_relay_sh_gives_the_sign_in_link_when_the_panel_s_key_cannot_deploy_w
     state '.no_workers_write = true'
     stream_relay_sh && fail "deployed without finishing the sign-in"
     assert_contains "$(cat "$WORK_DIR/out")" "This token can't deploy Workers: Authentication error"
-    assert_contains "$(cat "$WORK_DIR/out")" "Signing in instead."
+    assert_eq "$(grep -c "Signing in instead." "$WORK_DIR/out")" 1
+    assert_not_contains "$(cat "$WORK_DIR/out")" "The Cloudflare key can't deploy a Worker"
     assert_contains "$(cat "$WORK_DIR/out")" "https://dash.cloudflare.com/oauth2/device/verify?user_code=6gXDUqne"
     assert_eq "$(head -n 1 "$WORK_DIR/wrangler-calls")" "wrangler whoami --json"
     assert_not_contains "$(cat "$WORK_DIR/panel/.5stack-env.config")" "CLOUDFLARE_STREAM_RELAY"
@@ -791,6 +814,17 @@ test_stream_relay_sh_stops_without_a_sign_in_when_the_key_is_not_the_problem() {
     assert_contains "$(cat "$WORK_DIR/out")" "deeper than Cloudflare's free certificate"
     if [ -e "$WORK_DIR/wrangler-calls" ]; then
         fail "signed in for a problem a sign-in can't fix"
+    fi
+}
+
+test_stream_relay_sh_stops_without_a_sign_in_when_cloudflare_does_not_answer() {
+    panel_at example.gg
+    zone example.gg
+    state '.errors = {"GET /zones/z1/workers/routes": 10013}'
+    stream_relay_sh && fail "deployed while Cloudflare wasn't answering"
+    assert_contains "$(cat "$WORK_DIR/out")" "Could not check that this token can add Worker routes on example.gg: error 10013"
+    if [ -e "$WORK_DIR/wrangler-calls" ]; then
+        fail "signed in because Cloudflare didn't answer"
     fi
 }
 

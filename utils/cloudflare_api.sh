@@ -46,6 +46,12 @@ cfa_ok() {
     jq -e '.success == true' >/dev/null 2>&1
 }
 
+# cfa_denied -- whether the response on stdin is Cloudflare turning the token
+# away: unknown, expired, or without the permission. An outage is not.
+cfa_denied() {
+    jq -e '.success == false and any(.errors[]?; .code == 1000 or .code == 6003 or .code == 9103 or .code == 9106 or .code == 9109 or .code == 10000 or .code == 10001)' >/dev/null 2>&1
+}
+
 cfa_errors() {
     jq -r '[.errors[]?.message] | join("; ")' 2>/dev/null
 }

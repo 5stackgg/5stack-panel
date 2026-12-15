@@ -82,12 +82,13 @@ assert term["matchExpressions"] == [{"key": "5stack-transcribe", "operator": "In
 }
 
 # Under memory pressure the kubelet evicts first what uses more than it asked
-# for, and of those the lowest priority. Game servers ask for nothing.
+# for, and of those the lowest priority. Game servers ask for nothing, and it
+# holds 1 GB idle.
 test_game_servers_come_first() {
     check '
 def gib(value):
     return float(value[:-2]) / (1024 if value.endswith("Mi") else 1)
-assert gib(container["resources"]["requests"]["memory"]) <= 1, container["resources"]
+assert gib(container["resources"]["requests"]["memory"]) <= 0.5, container["resources"]
 '
     check '
 def cores(value):
@@ -103,6 +104,14 @@ priority = one("PriorityClass", pod["priorityClassName"])
 assert priority["value"] < 0 and priority["preemptionPolicy"] == "Never", priority
 assert not priority.get("globalDefault"), priority
 '
+}
+
+# The panel's own scripts are run as ./update.sh, and by each other.
+test_every_panel_script_can_be_run() {
+    local script
+    for script in "$TEST_ROOT"/*.sh; do
+        [ -x "$script" ] || fail "$(basename "$script") is not executable"
+    done
 }
 
 test_it_holds_no_key_and_can_write_nothing_to_disk() {

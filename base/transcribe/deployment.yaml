@@ -88,14 +88,15 @@ spec:
           # Live matches come first: next to no share of a busy node's CPU, and
           # never more than 3 cores of an idle one. It holds 1 GB idle and 2.3 GB
           # on the longest recording, which it works through in pieces. It asks
-          # for less memory than it uses, so when a node runs short the kubelet
-          # puts it with the game servers, which ask for none, and its priority
-          # sends it first. The kernel's choice is its own: the server asks it
-          # to take it first.
+          # for half of what it holds idle, so like the game servers, which ask
+          # for none, it always uses more than it asked for, and when a node
+          # runs short the kubelet evicts it before them for its lower priority.
+          # Should memory run out before the kubelet acts, the kernel takes the
+          # biggest of it and the game servers.
           resources:
             requests:
               cpu: 20m
-              memory: 1Gi
+              memory: 512Mi
             limits:
               cpu: "3"
               memory: 4Gi

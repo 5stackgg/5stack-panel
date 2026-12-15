@@ -7,7 +7,7 @@ name: Image updates
 # REVIEWERS to check that the panel still works on it. Closing a major PR skips
 # that release; a newer major release opens a new PR.
 on:
-  # Started on a schedule by the Worker in 5stack-arc/scheduler, because
+  # Started on a schedule by the Worker in 5stackgg/scheduler, because
   # GitHub's own schedule trigger runs hours late or not at all.
   workflow_dispatch:
 

@@ -33,7 +33,7 @@ gpu, gpu_pod, gpu_container = servers[1]
 test_every_panel_has_it_and_it_is_off() {
     check '
 assert deployment["replicas"] == 0, deployment["replicas"]
-assert container["image"] == "ghcr.io/5stackgg/transcribe:latest", container["image"]
+assert container["image"] == "ghcr.io/5stackgg/transcribe:large-v3-turbo", container["image"]
 assert container["imagePullPolicy"] == "Always", container
 assert "imagePullSecrets" not in pod, pod["imagePullSecrets"]
 '

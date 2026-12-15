@@ -44,7 +44,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: transcribe
-          image: ghcr.io/5stackgg/transcribe:latest
+          image: ghcr.io/5stackgg/transcribe:large-v3-turbo
           imagePullPolicy: Always
           ports:
             - name: http

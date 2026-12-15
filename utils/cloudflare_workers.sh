@@ -8,6 +8,9 @@
 # so moving a worker to a new hostname would silently drop the old one, along
 # with every link that still points there.
 
+# shellcheck source=utils/cloudflare_api.sh
+source "$(dirname "${BASH_SOURCE[0]}")/cloudflare_api.sh"
+
 CF_WRANGLER="wrangler@^4.139"
 CF_API="https://api.cloudflare.com/client/v4"
 
@@ -18,6 +21,7 @@ CF_NODE_SHA256_X64="b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b
 CF_NODE_SHA256_ARM64="f7a1e486dbc8b286847815b477d4fb5e9fb963ed4489c3e1588853d685f589f9"
 
 wrangler() {
+    cf_fresh_key
     npx --yes "$CF_WRANGLER" "$@"
 }
 
@@ -326,6 +330,7 @@ cf_sign_in() {
 # so it never shows up in the process list.
 cf_api() {
     local args=(-sS -K - -X "$1" -H "Content-Type: application/json")
+    cf_fresh_key
     if [ -n "$3" ]; then
         args+=(--data "$3")
     fi

@@ -6,9 +6,35 @@
 
 : "${CLOUDFLARE_API:=https://api.cloudflare.com/client/v4}"
 
+# The 5Stack service's sign-in key only lasts an hour, so while a script runs
+# the service keeps its current key in FIVESTACK_CLOUDFLARE_TOKEN_FILE. That
+# file replaces the key the service handed over, and no other.
+if [ -n "$FIVESTACK_CLOUDFLARE_TOKEN_FILE" ] && [ -z "$CF_SERVICE_KEY" ]; then
+    CF_SERVICE_KEY="${FIVESTACK_CLOUDFLARE_TOKEN:-$CLOUDFLARE_API_TOKEN}"
+fi
+
+cf_fresh_key() {
+    local key
+    if [ -z "$CF_SERVICE_KEY" ]; then
+        return 0
+    fi
+    key="$(cat "$FIVESTACK_CLOUDFLARE_TOKEN_FILE" 2>/dev/null)"
+    if [ -z "$key" ]; then
+        return 0
+    fi
+    if [ "$CLOUDFLARE_API_TOKEN" = "$CF_SERVICE_KEY" ]; then
+        CLOUDFLARE_API_TOKEN="$key"
+    fi
+    if [ "$CF_TOKEN" = "$CF_SERVICE_KEY" ]; then
+        CF_TOKEN="$key"
+    fi
+    CF_SERVICE_KEY="$key"
+}
+
 cfa() {
     local method="$1" path="$2" body="${3:-}"
     local args=(-sS --max-time 30 -X "$method" -H "Content-Type: application/json")
+    cf_fresh_key
     if [ -n "$body" ]; then
         args+=(--data-binary "$body")
     fi

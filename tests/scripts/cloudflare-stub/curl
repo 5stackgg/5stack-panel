@@ -189,6 +189,10 @@ if parts == ["zones"]:
     reply([z for z in zones if z["name"] == name])
 if parts == ["user", "tokens", "verify"]:
     reply({"status": "active"})
+if parts[:1] == ["accounts"] and parts[2:4] == ["workers", "scripts"] and method == "GET":
+    if state.get("no_workers_write"):
+        reply(None, False, [{"code": 10000, "message": "Authentication error"}])
+    reply([{"id": name} for name in state.get("workers", {})])
 if parts[:1] == ["accounts"] and parts[2:4] == ["workers", "scripts"] and method == "PUT":
     if state.get("no_workers_write"):
         reply(None, False, [{"code": 10000, "message": "Authentication error"}])

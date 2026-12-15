@@ -14,7 +14,7 @@ stub() {
 #!/bin/bash
 shift 2
 echo "wrangler $*" >>"$WORK_DIR/calls"
-[ -z "${CLOUDFLARE_API_TOKEN:-}" ] || echo "wrangler was given a key" >>"$WORK_DIR/calls"
+[ -z "${CLOUDFLARE_API_TOKEN:-}" ] || echo "wrangler was given a key: $CLOUDFLARE_API_TOKEN" >>"$WORK_DIR/calls"
 case "$*" in
     "whoami --json")
         if [ -e "$WORK_DIR/signed-in" ]; then
@@ -38,7 +38,7 @@ for url; do :; done
 echo "curl $*" >>"$WORK_DIR/calls"
 refuse() { echo "{\"success\":false,\"errors\":[{\"message\":\"$1\"}]}"; }
 case "$auth:$url" in
-    *bad-key*) refuse "Invalid API Token" ;;
+    *bad-key* | *expired-key*) refuse "Invalid API Token" ;;
     *dns-only*/workers/scripts) refuse "Authentication error" ;;
     *"/zones?name=example.test&"*) echo '{"success":true,"result":[{"id":"z1","account":{"id":"a2","name":"Team"}}]}' ;;
     *) echo '{"success":true,"result":[]}' ;;
@@ -47,7 +47,7 @@ EOF
     chmod +x "$WORK_DIR/bin/npx" "$WORK_DIR/bin/curl"
 }
 
-unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID FIVESTACK_CLOUDFLARE_TOKEN
+unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID FIVESTACK_CLOUDFLARE_TOKEN FIVESTACK_CLOUDFLARE_TOKEN_FILE CF_SERVICE_KEY
 
 ONE='[{"id":"a1","name":"Mine"}]'
 TWO='[{"id":"a1","name":"Mine"},{"id":"a2","name":"Team"}]'
@@ -233,6 +233,26 @@ test_the_worker_scripts_try_the_panel_s_key_before_signing_in() {
         assert_contains "$(cat "$TEST_ROOT/$script")" "source \"\$PANEL_DIR/utils/cloudflare_setup.sh\""
         assert_contains "$(grep -A1 '^cf_load_token$' "$TEST_ROOT/$script")" "cf_sign_in"
     done
+}
+
+deploy_with_the_service_key() {
+    export PANEL_DIR="$WORK_DIR/panel"
+    # shellcheck source=utils/cloudflare_setup.sh
+    source "$TEST_ROOT/utils/cloudflare_setup.sh"
+    cf_load_token
+    cf_sign_in cf.example.test
+    wrangler deploy
+}
+
+test_the_worker_scripts_take_the_key_the_5stack_service_renewed_from_its_file() {
+    local out
+    printf 'renewed-key' >"$WORK_DIR/key"
+    out="$(FIVESTACK_CLOUDFLARE_TOKEN=expired-key FIVESTACK_CLOUDFLARE_TOKEN_FILE="$WORK_DIR/key" workers deploy_with_the_service_key </dev/null)" ||
+        fail "deploying failed: $out"
+
+    assert_contains "$out" "Using the Cloudflare key, account Team"
+    assert_contains "$(cat "$WORK_DIR/calls")" "wrangler was given a key: renewed-key"
+    assert_not_contains "$(cat "$WORK_DIR/calls")" "expired-key"
 }
 
 load_token() {

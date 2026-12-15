@@ -685,39 +685,154 @@ test_a_stream_relay_that_never_answers_puts_streams_back_straight_to_the_server(
     assert_eq "$(record hls.example.gg)" "203.0.113.40 false"
 }
 
-test_the_stream_relay_stops_on_a_token_that_cannot_deploy_workers() {
+test_the_stream_relay_names_a_token_that_cannot_deploy_workers_before_changing_anything() {
     panel_at example.gg
     zone example.gg
     cf records >/dev/null 2>&1 || fail "records"
+    : >"$WORK_DIR/cf-calls"
     state '.no_workers_write = true'
-    cf stream-relay >"$WORK_DIR/out" 2>&1 && fail "deployed without Workers Scripts write"
-    assert_contains "$(cat "$WORK_DIR/out")" "refused the stream relay Worker"
-    assert_eq "$(record hls.example.gg)" "203.0.113.40 false"
-    assert_eq "$(jq '.routes.z1 // [] | length' "$WORK_DIR/cf-state.json")" 0
+    cf stream-relay >"$WORK_DIR/out" 2>&1
+    assert_eq "$?" 4
+    assert_contains "$(cat "$WORK_DIR/out")" "This token can't deploy Workers: Authentication error"
+    if writes; then
+        fail "changed Cloudflare with a token that can't deploy Workers"
+    fi
+}
+
+test_the_stream_relay_names_a_token_that_cannot_add_worker_routes() {
+    panel_at example.gg
+    zone example.gg
+    state '.no_routes_read = true'
+    cf stream-relay >"$WORK_DIR/out" 2>&1
+    assert_eq "$?" 4
+    assert_contains "$(cat "$WORK_DIR/out")" "This token can't add Worker routes on example.gg: Authentication error"
+    assert_eq "$(jq '.workers // {} | length' "$WORK_DIR/cf-state.json")" 0
+}
+
+test_the_stream_relay_names_a_token_for_another_domain_or_one_cloudflare_refuses() {
+    panel_at example.gg
+    zone other.gg
+    cf stream-relay >"$WORK_DIR/out" 2>&1
+    assert_eq "$?" 4
+    assert_contains "$(cat "$WORK_DIR/out")" "hls.example.gg isn't in a Cloudflare zone this token can read."
+    state '.token = "another"'
+    cf stream-relay >"$WORK_DIR/out" 2>&1
+    assert_eq "$?" 4
+    assert_contains "$(cat "$WORK_DIR/out")" "Cloudflare refused the API token"
 }
 
 test_the_stream_relay_needs_a_name_the_free_certificate_covers() {
     panel_at panel.example.gg
     zone example.gg
-    cf stream-relay >"$WORK_DIR/out" 2>&1 && fail "relayed a name too deep for the certificate"
+    cf stream-relay >"$WORK_DIR/out" 2>&1
+    assert_eq "$?" 1
     assert_contains "$(cat "$WORK_DIR/out")" "deeper than Cloudflare's free certificate"
     assert_eq "$(jq '.workers // {} | length' "$WORK_DIR/cf-state.json")" 0
+}
+
+# Runs stream-relay.sh from a copy of the panel against the Cloudflare stub, with
+# a Node.js new enough for wrangler and a wrangler whose sign-in never finishes.
+stream_relay_sh() {
+    cp -R "$TEST_ROOT/utils" "$TEST_ROOT/stream-relay.sh" "$WORK_DIR/panel/"
+    mkdir -p "$WORK_DIR/panel/cloudflare-workers" "$WORK_DIR/bin"
+    cp -R "$TEST_ROOT/cloudflare-workers/stream-relay" "$WORK_DIR/panel/cloudflare-workers/"
+    printf 'CLOUDFLARE_MANAGED=true\n' >"$WORK_DIR/panel/.5stack-env.config"
+    cat >"$WORK_DIR/bin/node" <<EOF
+#!/bin/bash
+[ "\$1" != -p ] || { echo 22; exit 0; }
+exec "$(command -v node)" "\$@"
+EOF
+    cat >"$WORK_DIR/bin/npx" <<'EOF'
+#!/bin/bash
+shift 2
+echo "wrangler $*" >>"$WORK_DIR/wrangler-calls"
+case "$*" in
+    "whoami --json") echo '{"loggedIn":false}' ;;
+    login*)
+        printf '%s\n' "To authorize Wrangler, please visit:" "" "  https://dash.cloudflare.com/oauth2/device/verify" "" "and enter the code:" "" "  6gXDUqne"
+        exit 1
+        ;;
+esac
+EOF
+    chmod +x "$WORK_DIR/bin/node" "$WORK_DIR/bin/npx"
+    env -u CLOUDFLARE_API_TOKEN -u CLOUDFLARE_ORIGIN_IPV4 -u HTTPS_PORT PATH="$WORK_DIR/bin:$STUB_PATH" CF_RELAY_WAIT=2 CF_RELAY_PAUSE=0 \
+        bash "$WORK_DIR/panel/stream-relay.sh" </dev/null >"$WORK_DIR/out" 2>&1
 }
 
 test_stream_relay_sh_uses_the_managed_key_and_keeps_the_worker_through_updates() {
     panel_at example.gg
     zone example.gg
-    cp -R "$TEST_ROOT/utils" "$TEST_ROOT/stream-relay.sh" "$WORK_DIR/panel/"
-    mkdir -p "$WORK_DIR/panel/cloudflare-workers"
-    cp -R "$TEST_ROOT/cloudflare-workers/stream-relay" "$WORK_DIR/panel/cloudflare-workers/"
-    printf 'CLOUDFLARE_MANAGED=true\n' >"$WORK_DIR/panel/.5stack-env.config"
     cf records >/dev/null 2>&1 || fail "records"
-    env -u CLOUDFLARE_API_TOKEN -u CLOUDFLARE_ORIGIN_IPV4 -u HTTPS_PORT PATH="$STUB_PATH" CF_RELAY_WAIT=2 CF_RELAY_PAUSE=0 \
-        bash "$WORK_DIR/panel/stream-relay.sh" </dev/null >"$WORK_DIR/out" 2>&1 || fail "stream-relay.sh: $(cat "$WORK_DIR/out")"
+    stream_relay_sh || fail "stream-relay.sh: $(cat "$WORK_DIR/out")"
     assert_contains "$(cat "$WORK_DIR/out")" "Workers Paid"
     assert_eq "$(record hls.example.gg)" "203.0.113.40 true"
     assert_contains "$(cat "$WORK_DIR/panel/.5stack-env.config")" "CLOUDFLARE_STREAM_RELAY=true"
-    assert_not_contains "$(cat "$WORK_DIR/out")" "npx"
+    if [ -e "$WORK_DIR/wrangler-calls" ]; then
+        fail "wrangler ran: $(cat "$WORK_DIR/wrangler-calls")"
+    fi
+}
+
+test_stream_relay_sh_gives_the_sign_in_link_when_the_panel_s_key_cannot_deploy_workers() {
+    panel_at example.gg
+    zone example.gg
+    state '.no_workers_write = true'
+    stream_relay_sh && fail "deployed without finishing the sign-in"
+    assert_contains "$(cat "$WORK_DIR/out")" "This token can't deploy Workers: Authentication error"
+    assert_contains "$(cat "$WORK_DIR/out")" "Signing in instead."
+    assert_contains "$(cat "$WORK_DIR/out")" "https://dash.cloudflare.com/oauth2/device/verify?user_code=6gXDUqne"
+    assert_eq "$(head -n 1 "$WORK_DIR/wrangler-calls")" "wrangler whoami --json"
+    assert_not_contains "$(cat "$WORK_DIR/panel/.5stack-env.config")" "CLOUDFLARE_STREAM_RELAY"
+}
+
+test_stream_relay_sh_stops_without_a_sign_in_when_the_key_is_not_the_problem() {
+    panel_at panel.example.gg
+    zone example.gg
+    stream_relay_sh && fail "relayed a name too deep for the certificate"
+    assert_contains "$(cat "$WORK_DIR/out")" "deeper than Cloudflare's free certificate"
+    if [ -e "$WORK_DIR/wrangler-calls" ]; then
+        fail "signed in for a problem a sign-in can't fix"
+    fi
+}
+
+# Runs cloudflare_setup.sh with $1 as the key the 5Stack service handed over,
+# and its renewed key, if any, in $WORK_DIR/key.
+service_cf() {
+    local key="$1"
+    shift
+    env -u CLOUDFLARE_ORIGIN_IPV4 -u CLOUDFLARE_ORIGIN_IPV6 -u HTTPS_PORT -u TURN_DOMAIN -u CLOUDFLARE_WORKER_DOMAIN -u VAULT_MANAGER -u CF_SERVICE_KEY \
+        PANEL_DIR="$WORK_DIR/panel" PATH="$STUB_PATH" CLOUDFLARE_API_TOKEN="$key" FIVESTACK_CLOUDFLARE_TOKEN_FILE="$WORK_DIR/key" \
+        CF_RELAY_WAIT=2 CF_RELAY_PAUSE=0 CF_PROBE_WAIT=2 CF_PROBE_PAUSE=0 bash "$TEST_ROOT/utils/cloudflare_setup.sh" "$@" </dev/null
+}
+
+test_a_run_takes_the_key_the_5stack_service_renewed_from_its_file() {
+    panel_at example.gg
+    zone example.gg
+    state '.token = "renewed-key"'
+    printf 'renewed-key' >"$WORK_DIR/key"
+    service_cf first-key records >"$WORK_DIR/out" 2>&1 || fail "records: $(cat "$WORK_DIR/out")"
+    service_cf first-key stream-relay >"$WORK_DIR/out" 2>&1 || fail "stream-relay: $(cat "$WORK_DIR/out")"
+    assert_eq "$(jq -r '.workers | keys[]' "$WORK_DIR/cf-state.json")" "5stack-stream-relay"
+    rm "$WORK_DIR/key"
+    service_cf renewed-key plan >"$WORK_DIR/out" 2>&1 || fail "without a renewed key, the handed-over one wasn't used: $(cat "$WORK_DIR/out")"
+    service_cf first-key plan >/dev/null 2>&1 && fail "the stub took an old key"
+    true
+}
+
+test_the_renewed_key_replaces_only_the_key_the_5stack_service_handed_over() {
+    local out
+    printf 'renewed' >"$WORK_DIR/key"
+    # shellcheck disable=SC2016 # the inner bash expands them
+    out="$(env -u CF_SERVICE_KEY FIVESTACK_CLOUDFLARE_TOKEN_FILE="$WORK_DIR/key" CLOUDFLARE_API_TOKEN=handed bash -c '
+        source "$1"
+        CF_TOKEN=handed
+        cf_fresh_key
+        echo "$CLOUDFLARE_API_TOKEN $CF_TOKEN"
+        printf renewed-again >"$2"
+        CF_TOKEN=signed-in
+        cf_fresh_key
+        echo "$CLOUDFLARE_API_TOKEN $CF_TOKEN"
+    ' _ "$TEST_ROOT/utils/cloudflare_api.sh" "$WORK_DIR/key")"
+    assert_eq "$out" $'renewed renewed\nrenewed-again signed-in'
 }
 
 test_records_set_at_the_start_leave_the_updates_records_step_out() {

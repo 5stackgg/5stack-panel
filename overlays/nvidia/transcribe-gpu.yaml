@@ -28,8 +28,6 @@ spec:
       enableServiceLinks: false
       # It drops the recording it is on as soon as it is told to stop.
       terminationGracePeriodSeconds: 5
-      imagePullSecrets:
-        - name: ghcr-pull
       nodeSelector:
         kubernetes.io/arch: amd64
       affinity:

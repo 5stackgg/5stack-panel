@@ -101,13 +101,13 @@ test_a_first_deploy_writes_the_url_then_the_deploy_time() {
     assert_contains "$out" "The panel now serves demos, clips and media through https://cf.example.test"
 }
 
-test_a_declined_switch_still_writes_the_deploy_time() {
+test_a_new_hostname_replaces_the_old_one_without_asking() {
     local out
-    out="$(LIVE_ANSWER=https://old.example.test panel point_panel_at_worker <<<"n" 2>&1)" || fail "the step failed: $out"
+    out="$(LIVE_ANSWER=https://old.example.test panel point_panel_at_worker </dev/null 2>&1)" || fail "the step failed: $out"
 
-    assert_eq "$(writes)" "cloudflare_worker_deployed_at"
-    assert_contains "$out" "Left it on https://old.example.test"
-    assert_eq "$(calls)" ""
+    assert_contains "$out" "Switching the panel from https://old.example.test to https://cf.example.test"
+    assert_eq "$(writes | tr '\n' ' ')" "cloudflare_worker_url cloudflare_worker_deployed_at "
+    assert_eq "$(calls)" "update_env_var $WORK_DIR/panel/overlays/config/api-config.env CLOUDFLARE_WORKER_DOMAIN cf.example.test"
 }
 
 test_without_the_panel_s_api_nothing_is_sent_or_said_about_the_deploy() {

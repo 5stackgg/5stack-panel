@@ -15,7 +15,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PREFIX=mediamtx-access-test
 DEPLOYMENT="$TEST_ROOT/overlays/mediamtx/deployment.yaml"
-PYTHON_IMAGE=python:3.15.2-alpine3.24@sha256:a0f2e268f2ce8f3709611a90054ec6a8ae31f6251f5896b8648b9bb99835e30a
+PYTHON_IMAGE=python:3.15.3-alpine3.24@sha256:550c6ac9dec1fe3330ce2d0e5532f1455f3ef81b16a4b0c23f41e7ea19edf919
 MATCH=0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
 VOICE="voice-$MATCH-76561198000000001"
 CAMERA="camera-$MATCH-76561198000000001"

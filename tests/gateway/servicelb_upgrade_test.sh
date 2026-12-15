@@ -12,10 +12,19 @@ API="api.$DOMAIN"
 PORTS_ENV="$PANEL_DIR/overlays/config/traefik-config.env"
 
 install_traefik_behind_servicelb() {
-    local crd
-    install_helm_chart gateway-crds "$PANEL_DIR/charts/gateway-crds" "" >/dev/null || return 1
+    local crd values=""
+    # From 1.37 k3s's gateway-api-crd release owns the Gateway API CRDs, and
+    # Helm won't install them again under gateway-crds.
+    if k3s_installs_gateway_api; then
+        values="gatewayApi: false"
+    fi
+    install_helm_chart gateway-crds "$PANEL_DIR/charts/gateway-crds" "$values" >/dev/null || return 1
     for crd in gatewayclasses.gateway.networking.k8s.io gateways.gateway.networking.k8s.io \
         httproutes.gateway.networking.k8s.io middlewares.traefik.io; do
+        for _ in $(seq 1 60); do
+            kubectl get "crd/$crd" >/dev/null 2>&1 && break
+            sleep 2
+        done
         kubectl wait --for=condition=Established "crd/$crd" --timeout=120s >/dev/null || return 1
     done
     install_helm_chart gateway "$PANEL_DIR/charts/gateway" "$(cat <<'EOF'

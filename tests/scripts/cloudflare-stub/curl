@@ -181,7 +181,7 @@ path = parsed.path[len("/client/v4"):]
 query = urllib.parse.parse_qs(parsed.query)
 log("%s %s%s" % (method, path, (" " + data) if data else ""))
 for call, code in state.get("errors", {}).items():
-    if call == method + " " + path:
+    if call in (method + " " + path, method + " " + path + "?" + parsed.query):
         reply(None, False, [{"code": code, "message": "error %d" % code}])
 parts = path.strip("/").split("/")
 zones = state.setdefault("zones", [])

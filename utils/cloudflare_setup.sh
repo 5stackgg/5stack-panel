@@ -108,7 +108,11 @@ cf_zone() {
     candidate="$host"
     while [[ "$candidate" == *.* ]]; do
         if [ -z "$CLOUDFLARE_ZONE" ] || [ "$candidate" = "$(cf_lower "$CLOUDFLARE_ZONE")" ]; then
-            response="$(cfa GET "/zones?name=$candidate&status=active")" || return 1
+            response="$(cfa GET "/zones?name=$candidate&status=active")"
+            if ! cfa_ok <<<"$response"; then
+                printf '%s\n' "$response"
+                return 2
+            fi
             if jq -e '.result | length > 0' >/dev/null 2>&1 <<<"$response"; then
                 jq -r '.result[0] | "\(.id) \(.name) \(.plan.name // "unknown")"' <<<"$response"
                 return 0
@@ -778,7 +782,7 @@ cf_allowed() {
 }
 
 cf_stream_relay() {
-    local host zone zone_id zone_name account out blocked
+    local host zone found zone_id zone_name account out blocked
     host="$(cf_lower "$GAME_STREAM_DOMAIN")"
     if [ -z "$host" ]; then
         err "The panel has no stream address (GAME_STREAM_DOMAIN), so there is nothing to relay."
@@ -788,11 +792,16 @@ cf_stream_relay() {
         err "The panel serves HTTPS on port $HTTPS_PORT, and a Cloudflare Worker only reaches port 443."
         return 1
     fi
-    zone="$(cf_zone "$host")" || {
-        cf_allowed "read zones" "/zones?per_page=1" || return
+    zone="$(cf_zone "$host")"
+    found=$?
+    if [ "$found" = 2 ] && ! cfa_denied <<<"$zone"; then
+        err "Could not look $host up in Cloudflare: $(cfa_errors <<<"$zone")"
+        return 1
+    fi
+    if [ "$found" != 0 ]; then
         err "$host isn't in a Cloudflare zone this token can read."
         return 4
-    }
+    fi
     read -r zone_id zone_name _ <<<"$zone"
     if ! cf_covered "$host" "$zone_name" "$zone_id"; then
         err "$host is deeper than Cloudflare's free certificate covers, so a Worker can't serve it."
@@ -854,8 +863,11 @@ cloudflare_setup() {
     }
     response="$(cfa GET "/zones?per_page=1")"
     if ! cfa_ok <<<"$response"; then
-        err "Cloudflare refused the API token: $(cfa_errors <<<"$response")"
-        cfa_denied <<<"$response" && return 4
+        if cfa_denied <<<"$response"; then
+            err "Cloudflare refused the API token: $(cfa_errors <<<"$response")"
+            return 4
+        fi
+        err "Could not reach Cloudflare's API: $(cfa_errors <<<"$response")"
         return 1
     fi
     case "$command" in

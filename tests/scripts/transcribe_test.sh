@@ -133,13 +133,13 @@ assert term["matchExpressions"] == [{"key": "5stack-transcribe", "operator": "In
 }
 
 # Under memory pressure the kubelet evicts first what uses more than it asked
-# for, and of those the lowest priority. Game servers ask for nothing, and it
-# holds 1 GB idle.
+# for, and of those the lowest priority. Game servers ask for nothing, and the
+# smallest model holds 0.38 GB idle.
 test_game_servers_come_first() {
     check '
 def gib(value):
     return float(value[:-2]) / (1024 if value.endswith("Mi") else 1)
-assert gib(container["resources"]["requests"]["memory"]) <= 0.5, container["resources"]
+assert gib(container["resources"]["requests"]["memory"]) <= 0.25, container["resources"]
 '
     check '
 def cores(value):

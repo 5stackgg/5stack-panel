@@ -760,6 +760,27 @@ test_the_stream_relay_names_a_token_for_another_domain_or_one_cloudflare_refuses
     assert_contains "$(cat "$WORK_DIR/out")" "Cloudflare refused the API token"
 }
 
+test_the_stream_relay_names_a_zone_still_pending_instead_of_blaming_the_token() {
+    panel_at example.gg
+    zone example.gg
+    state '.zones[0].status = "pending" | .zones[0].name_servers = ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"]'
+    cf stream-relay >"$WORK_DIR/out" 2>&1
+    assert_eq "$?" 1
+    assert_contains "$(cat "$WORK_DIR/out")" "example.gg is in Cloudflare but not active yet (status: pending)."
+    assert_contains "$(cat "$WORK_DIR/out")" "ada.ns.cloudflare.com bob.ns.cloudflare.com"
+    assert_not_contains "$(cat "$WORK_DIR/out")" "this token can read"
+}
+
+test_the_stream_relay_signs_in_for_a_zone_moved_to_another_account() {
+    panel_at example.gg
+    zone example.gg
+    state '.zones[0].status = "moved"'
+    cf stream-relay >"$WORK_DIR/out" 2>&1
+    assert_eq "$?" 4
+    assert_contains "$(cat "$WORK_DIR/out")" "hls.example.gg isn't in a Cloudflare zone this token can read."
+    assert_not_contains "$(cat "$WORK_DIR/out")" "nameservers"
+}
+
 test_the_stream_relay_needs_a_name_the_free_certificate_covers() {
     panel_at panel.example.gg
     zone example.gg

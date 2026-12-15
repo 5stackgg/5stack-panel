@@ -189,7 +189,9 @@ records = state.setdefault("records", [])
 
 if parts == ["zones"]:
     name = query.get("name", [""])[0]
-    reply([z for z in zones if z["name"] == name])
+    status = query.get("status", [None])[0]
+    found = [dict(z, status=z.get("status", "active")) for z in zones if z["name"] == name]
+    reply([z for z in found if status is None or z["status"] == status])
 if parts == ["user", "tokens", "verify"]:
     reply({"status": "active"})
 if parts[:1] == ["accounts"] and parts[2:4] == ["workers", "scripts"] and method == "GET":

@@ -38,6 +38,7 @@ source "$PANEL_DIR/utils/interactive_select.sh"
 source "$PANEL_DIR/utils/print_domains_and_hosts.sh"
 source "$PANEL_DIR/utils/update_env_var.sh"
 source "$PANEL_DIR/utils/cloudflare_workers.sh"
+source "$PANEL_DIR/utils/cloudflare_setup.sh"
 source "$PANEL_DIR/utils/signed_clip_links.sh"
 source "$PANEL_DIR/utils/panel_settings.sh"
 
@@ -246,6 +247,7 @@ while true; do
     WORKER_HOST=""
 done
 
+cf_load_token
 cf_sign_in "$WORKER_HOST"
 
 step "Finding $WORKER_HOST in Cloudflare"
@@ -291,14 +293,9 @@ if [ "$SIGNED_CLIPS_REQUIRED" = true ]; then
 else
     warn "Clips:    signed links not required"
 fi
-warn "Every panel using this worker must be updated (./update.sh) before this: it"
-warn "refuses an uploaded demo, as FACEIT's are, without a link the API signed, and an"
-warn "older API does not sign them."
-read -r -p "    Deploy it? [Y/n] " CONFIRM
-if [[ "$CONFIRM" =~ ^[Nn] ]]; then
-    warn "Nothing deployed."
-    exit 0
-fi
+warn "Every panel using this worker, this one included, must be updated (./update.sh):"
+warn "it refuses an uploaded demo, as FACEIT's are, without a link the API signed, and"
+warn "an older API does not sign them."
 
 step "Deploying the worker"
 if ! wrangler deploy --config "$WORKER_DIR/wrangler.toml" "${VARS[@]}"; then

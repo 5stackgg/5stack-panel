@@ -9,13 +9,13 @@
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEST_ROOT="${TEST_ROOT:-$(cd "$HERE/../.." && pwd)}"
 PREFIX="${PREFIX:-gateway-test}"
-K3S_IMAGE=rancher/k3s:v1.37.2-k3s1@sha256:21ea6e0fac4e3930c2ce8aa40ddd41a8b18cb3e9a0222c030dc005e7e88c4332
+K3S_IMAGE=rancher/k3s:v1.37.3-k3s1@sha256:80bfd663457d6bab8f12c97a6023bd681ceca2a3e9de8279e995665a33a2b956
 # The last k3s that leaves the Gateway API CRDs to whoever installs Traefik;
 # from 1.37 its gateway-api-crd chart installs them. Not named *_IMAGE, so
 # the image-updates workflow leaves it here while K3S_IMAGE moves on.
 # shellcheck disable=SC2034 # for the tests that source this
 K3S_BEFORE_GATEWAY_API=rancher/k3s:v1.36.5-k3s1@sha256:057cfd5a9d51b89f1f0ee139c28d5d5fdd5aa7ddeac2742a0ba90c6dbc0329bb
-PYTHON_IMAGE=python:3.15.2-alpine3.24@sha256:20a82dbc2783112ddb91d1534603f802d222a3e63e593cd002eb2ac534e70211
+PYTHON_IMAGE=python:3.15.3-alpine3.24@sha256:550c6ac9dec1fe3330ce2d0e5532f1455f3ef81b16a4b0c23f41e7ea19edf919
 DOMAIN=5stack.test
 # shellcheck disable=SC2034 # for the tests that source this
 MATCH=0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d

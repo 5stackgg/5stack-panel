@@ -34,7 +34,11 @@ if cf_load_token; then
         update_env_var "$PANEL_DIR/.5stack-env.config" CLOUDFLARE_STREAM_RELAY true
         ok "Updates keep the Worker deployed."
     fi
-    exit "$status"
+    if [ "$status" != 4 ]; then
+        exit "$status"
+    fi
+    warn "Signing in instead."
+    unset CLOUDFLARE_API_TOKEN
 fi
 
 cf_require_node
@@ -49,11 +53,6 @@ cf_check_origin "$GAME_STREAM_DOMAIN"
 step "Ready to deploy"
 ok "Worker:  $WORKER_NAME"
 ok "Route:   $GAME_STREAM_DOMAIN/*"
-read -r -p "    Deploy it? [Y/n] " CONFIRM
-if [[ "$CONFIRM" =~ ^[Nn] ]]; then
-    warn "Nothing deployed."
-    exit 0
-fi
 
 step "Deploying the worker"
 if ! wrangler deploy --config "$WORKER_CONFIG" --var "WEB_ORIGIN:https://$WEB_DOMAIN"; then

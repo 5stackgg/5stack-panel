@@ -760,6 +760,16 @@ test_the_stream_relay_names_a_token_for_another_domain_or_one_cloudflare_refuses
     assert_contains "$(cat "$WORK_DIR/out")" "Cloudflare refused the API token"
 }
 
+test_the_stream_relay_names_a_zone_still_pending_instead_of_blaming_the_token() {
+    panel_at example.gg
+    zone example.gg
+    state '.zones[0].status = "pending"'
+    cf stream-relay >"$WORK_DIR/out" 2>&1
+    assert_eq "$?" 1
+    assert_contains "$(cat "$WORK_DIR/out")" "example.gg is still pending on Cloudflare. Finish switching its nameservers at your registrar"
+    assert_not_contains "$(cat "$WORK_DIR/out")" "this token can read"
+}
+
 test_the_stream_relay_needs_a_name_the_free_certificate_covers() {
     panel_at panel.example.gg
     zone example.gg

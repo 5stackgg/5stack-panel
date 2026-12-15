@@ -732,13 +732,20 @@ test_the_stream_relay_stops_when_cloudflare_does_not_answer_and_never_blames_the
     assert_not_contains "$(cat "$WORK_DIR/out")" "refused"
 }
 
-test_the_stream_relay_stops_when_only_the_zone_lookup_fails() {
+test_the_stream_relay_stops_when_its_zone_lookups_fail() {
     panel_at example.gg
     zone example.gg
-    state '.errors = {"GET /zones?name=hls.example.gg&status=active": 10013}'
+    state '.errors = {"GET /zones?name=hls.example.gg&status=active": 10013, "GET /zones?name=example.gg&status=active": 10013}'
     cf stream-relay >"$WORK_DIR/out" 2>&1
     assert_eq "$?" 1
     assert_contains "$(cat "$WORK_DIR/out")" "Could not look hls.example.gg up in Cloudflare: error 10013"
+}
+
+test_a_failed_lookup_of_the_full_name_still_finds_the_zone_above_it() {
+    panel_at example.gg
+    zone example.gg
+    state '.errors = {"GET /zones?name=api.example.gg&status=active": 10013}'
+    assert_eq "$(plan_of api.example.gg)" "yes -"
 }
 
 test_the_stream_relay_names_a_token_for_another_domain_or_one_cloudflare_refuses() {

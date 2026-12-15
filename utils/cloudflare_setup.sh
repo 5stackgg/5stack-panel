@@ -102,24 +102,27 @@ cf_lower() {
     tr '[:upper:]' '[:lower:]' <<<"$1"
 }
 
+# cf_zone HOST -- the zone HOST is in. Fails with 2 and Cloudflare's last error
+# when a lookup failed and none found it, so an outage isn't a missing zone.
 cf_zone() {
-    local host candidate response
+    local host candidate response failed=""
     host="$(cf_lower "$1")"
     candidate="$host"
     while [[ "$candidate" == *.* ]]; do
         if [ -z "$CLOUDFLARE_ZONE" ] || [ "$candidate" = "$(cf_lower "$CLOUDFLARE_ZONE")" ]; then
-            response="$(cfa GET "/zones?name=$candidate&status=active")"
-            if ! cfa_ok <<<"$response"; then
-                printf '%s\n' "$response"
-                return 2
-            fi
+            response="$(cfa GET "/zones?name=$candidate&status=active")" || return 2
             if jq -e '.result | length > 0' >/dev/null 2>&1 <<<"$response"; then
                 jq -r '.result[0] | "\(.id) \(.name) \(.plan.name // "unknown")"' <<<"$response"
                 return 0
             fi
+            cfa_ok <<<"$response" || failed="$response"
         fi
         candidate="${candidate#*.}"
     done
+    if [ -n "$failed" ]; then
+        printf '%s\n' "$failed"
+        return 2
+    fi
     return 1
 }
 

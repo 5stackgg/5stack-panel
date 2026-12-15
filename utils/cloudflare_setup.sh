@@ -75,8 +75,16 @@ cf_reverse_proxy() {
     [ "$REVERSE_PROXY" = true ]
 }
 
+# cf_load_token -- CLOUDFLARE_API_TOKEN from the environment, else the key 5Stack
+# keeps for the panel: from the 5Stack service (FIVESTACK_CLOUDFLARE_TOKEN), its
+# secrets or Vault.
 cf_load_token() {
     if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+        return 0
+    fi
+    if [ -n "$FIVESTACK_CLOUDFLARE_TOKEN" ]; then
+        CLOUDFLARE_API_TOKEN="$FIVESTACK_CLOUDFLARE_TOKEN"
+        unset FIVESTACK_CLOUDFLARE_TOKEN
         return 0
     fi
     CLOUDFLARE_API_TOKEN="$(cf_env_value "$PANEL_DIR/overlays/local-secrets/cloudflare-secrets.env" CLOUDFLARE_API_TOKEN)"

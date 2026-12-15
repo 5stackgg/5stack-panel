@@ -22,10 +22,6 @@ spec:
       priorityClassName: transcribe
       automountServiceAccountToken: false
       enableServiceLinks: false
-      # Only needed while the image is private. A panel without the secret pulls
-      # without it.
-      imagePullSecrets:
-        - name: ghcr-pull
       nodeSelector:
         kubernetes.io/arch: amd64
       # Never beside the game servers unless an administrator puts the label

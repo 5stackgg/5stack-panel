@@ -43,11 +43,11 @@ assert "imagePullSecrets" not in pod, pod["imagePullSecrets"]
 test_a_panel_with_nvidia_gpus_has_one_for_them_and_it_is_off() {
     check '
 assert gpu["replicas"] == 0, gpu["replicas"]
-assert gpu_container["image"] == "ghcr.io/5stackgg/transcribe:cuda", gpu_container["image"]
+assert gpu_container["image"] == "ghcr.io/5stackgg/transcribe:large-v3-turbo-cuda", gpu_container["image"]
 assert gpu_container["imagePullPolicy"] == "Always", gpu_container
 assert "imagePullSecrets" not in gpu_pod, gpu_pod["imagePullSecrets"]
 '
-    assert_not_contains "$(kubectl kustomize "$TEST_ROOT/base")" "transcribe:cuda"
+    assert_not_contains "$(kubectl kustomize "$TEST_ROOT/base")" "transcribe:large-v3-turbo-cuda"
 }
 
 # The api moves it from node to node by name, and stops it there the moment a

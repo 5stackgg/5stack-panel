@@ -38,7 +38,7 @@ granted = {}
 for binding in (i for i in items if i["kind"] == "RoleBinding"):
     if {"kind": "ServiceAccount", "name": api["serviceAccountName"]}.items() <= binding["subjects"][0].items():
         for rule in one(binding["roleRef"]["kind"], binding["roleRef"]["name"])["rules"]:
-            if "resourceNames" not in rule:
+            if "transcribe" in rule.get("resourceNames", ["transcribe"]):
                 for resource in rule["resources"]:
                     granted.setdefault(resource, set()).update(rule["verbs"])
 assert {"get", "patch"} <= granted["deployments"], granted
@@ -66,7 +66,29 @@ assert not [i for i in items if i["kind"] in ("HTTPRoute", "Ingress") and "trans
 '
 }
 
+test_it_runs_only_where_the_label_puts_it() {
+    check '
+[term] = pod["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
+assert term["matchExpressions"] == [{"key": "5stack-transcribe", "operator": "In", "values": ["true"]}], term
+'
+    grep -q 'get nodes -l 5stack-transcribe=true' "$TEST_ROOT/update.sh" ||
+        fail "update.sh never looks for the label"
+    grep -q "5stack-api=true -o jsonpath='{.items\[0\].metadata.name}') 5stack-transcribe=true" "$TEST_ROOT/update.sh" ||
+        fail "update.sh does not give the label to the api's node"
+    for script in install.sh dev.sh; do
+        grep -E '^kubectl label node .* 5stack-api=true .*5stack-transcribe=true' "$TEST_ROOT/$script" >/dev/null ||
+            fail "$script does not label its first node for it"
+    done
+}
+
+# Under memory pressure the kubelet evicts first what uses more than it asked
+# for, and of those the lowest priority. Game servers ask for nothing.
 test_game_servers_come_first() {
+    check '
+def gib(value):
+    return float(value[:-2]) / (1024 if value.endswith("Mi") else 1)
+assert gib(container["resources"]["requests"]["memory"]) <= 1, container["resources"]
+'
     check '
 def cores(value):
     return float(value[:-1]) / 1000 if value.endswith("m") else float(value)

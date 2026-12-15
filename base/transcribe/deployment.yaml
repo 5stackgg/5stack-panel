@@ -28,14 +28,17 @@ spec:
         - name: ghcr-pull
       nodeSelector:
         kubernetes.io/arch: amd64
+      # Never beside the game servers unless an administrator puts the label
+      # there: update.sh gives it to the api's node when no node has it.
       affinity:
         nodeAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              preference:
-                matchExpressions:
-                  - key: node-role.kubernetes.io/control-plane
-                    operator: DoesNotExist
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: 5stack-transcribe
+                    operator: In
+                    values:
+                      - "true"
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -84,11 +87,15 @@ spec:
             failureThreshold: 10
           # Live matches come first: next to no share of a busy node's CPU, and
           # never more than 3 cores of an idle one. It holds 1 GB idle and 2.3 GB
-          # on the longest recording, which it works through in pieces.
+          # on the longest recording, which it works through in pieces. It asks
+          # for less memory than it uses, so when a node runs short the kubelet
+          # puts it with the game servers, which ask for none, and its priority
+          # sends it first. The kernel's choice is its own: the server asks it
+          # to take it first.
           resources:
             requests:
               cpu: 20m
-              memory: 2560Mi
+              memory: 1Gi
             limits:
               cpu: "3"
               memory: 4Gi

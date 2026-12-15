@@ -47,7 +47,7 @@ EOF
     chmod +x "$WORK_DIR/bin/npx" "$WORK_DIR/bin/curl"
 }
 
-unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID FIVESTACK_CLOUDFLARE_TOKEN
 
 ONE='[{"id":"a1","name":"Mine"}]'
 TWO='[{"id":"a1","name":"Mine"},{"id":"a2","name":"Team"}]'
@@ -88,10 +88,13 @@ sign_in() {
     workers sign_in_and_name_the_account </dev/null
 }
 
-# $KEY stands for the panel's Cloudflare key, which cf_load_token leaves
-# unexported.
+# $KEY stands for a Cloudflare key: unexported, as cf_load_token leaves the
+# panel's, or exported with EXPORTED set, as the operator's own is.
 sign_in_and_name_the_account() {
     CLOUDFLARE_API_TOKEN="${KEY:-}"
+    if [ -n "${EXPORTED:-}" ]; then
+        export CLOUDFLARE_API_TOKEN
+    fi
     cf_sign_in "cf.${DOMAIN:-example.test}"
     echo "account $(printenv CLOUDFLARE_ACCOUNT_ID)"
     echo "key for wrangler $(printenv CLOUDFLARE_API_TOKEN)"
@@ -198,7 +201,7 @@ test_a_key_that_can_deploy_the_worker_is_used_without_signing_in() {
 
 test_a_key_cloudflare_refuses_falls_back_to_the_link() {
     local out
-    out="$(KEY=bad-key sign_in)" || fail "signing in failed: $out"
+    out="$(KEY=bad-key EXPORTED=1 sign_in)" || fail "signing in failed: $out"
 
     assert_contains "$out" "The Cloudflare key can't deploy a Worker on cf.example.test (Invalid API Token)."
     assert_contains "$out" "Signing in instead."
@@ -227,8 +230,25 @@ test_a_key_that_cannot_reach_the_domain_falls_back_to_the_link() {
 test_the_worker_scripts_try_the_panel_s_key_before_signing_in() {
     local script
     for script in backblaze-proxy.sh playcast-relay.sh; do
+        assert_contains "$(cat "$TEST_ROOT/$script")" "source \"\$PANEL_DIR/utils/cloudflare_setup.sh\""
         assert_contains "$(grep -A1 '^cf_load_token$' "$TEST_ROOT/$script")" "cf_sign_in"
     done
+}
+
+load_token() {
+    (
+        export PANEL_DIR="$WORK_DIR/panel"
+        # shellcheck source=utils/cloudflare_setup.sh
+        source "$TEST_ROOT/utils/cloudflare_setup.sh"
+        cf_load_token
+        echo "token $CLOUDFLARE_API_TOKEN, left for children: $(printenv FIVESTACK_CLOUDFLARE_TOKEN)"
+    )
+}
+
+test_the_key_the_5stack_service_hands_over_is_used_unless_the_operator_gave_one() {
+    mkdir -p "$WORK_DIR/panel"
+    assert_eq "$(FIVESTACK_CLOUDFLARE_TOKEN=service-key load_token)" "token service-key, left for children: "
+    assert_eq "$(CLOUDFLARE_API_TOKEN=mine FIVESTACK_CLOUDFLARE_TOKEN=service-key load_token)" "token mine, left for children: service-key"
 }
 
 run_tests

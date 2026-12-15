@@ -8,11 +8,13 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEST_ROOT="${TEST_ROOT:-$(cd "$HERE/../.." && pwd)}"
 PREFIX=timescaledb-upgrade-test
 SEED_IMAGE=timescale/timescaledb@sha256:87901ae7d81e3dc6d999ae002cc41ea4b31b34fa0e16ab466ee36ca251bd09e6
-OLD_IMAGE=timescale/timescaledb@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764
 NEW_IMAGE="$(sed -n 's/^ *image: *\(timescale\/timescaledb:.*\)$/\1/p' "$TEST_ROOT/base/timescaledb/stateful-set.yaml" | head -n 1)"
 [[ "$NEW_IMAGE" =~ :([0-9.]+)-pg([0-9]+) ]]
 VERSION="${BASH_REMATCH[1]}"
 NEW_MAJOR="${BASH_REMATCH[2]}"
+# The tag utils/upgrade_timescaledb_major.sh pulls for the seed's PostgreSQL 17 data,
+# so it follows the stateful-set to each new release.
+OLD_IMAGE="timescale/timescaledb:$VERSION-pg17"
 TESTS_PASSED=0
 TESTS_FAILED=0
 

@@ -3,9 +3,12 @@
 # shellcheck source=tests/scripts/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# check PYTHON: runs it over the rendered base.
+# check PYTHON: runs it over the rendered base and NVIDIA overlay. deployment,
+# pod and container are the CPU server's; servers holds both.
 check() {
     kubectl kustomize "$TEST_ROOT/base" >"$WORK_DIR/rendered.yaml" || fail "kubectl kustomize base failed"
+    echo --- >>"$WORK_DIR/rendered.yaml"
+    kubectl kustomize "$TEST_ROOT/overlays/nvidia" >>"$WORK_DIR/rendered.yaml" || fail "kubectl kustomize overlays/nvidia failed"
     KUBECONFIG=/dev/null kubectl patch --local -o json --type merge -p '{}' -f "$WORK_DIR/rendered.yaml" >"$WORK_DIR/rendered.json" ||
         fail "could not read base as JSON"
     python3 -I -c 'import json, sys
@@ -17,9 +20,13 @@ while text[at:].strip():
 def one(kind, name):
     [found] = [i for i in items if i["kind"] == kind and i["metadata"]["name"] == name]
     return found
-deployment = one("Deployment", "transcribe")["spec"]
-pod = deployment["template"]["spec"]
-[container] = pod["containers"]
+def server(name):
+    spec = one("Deployment", name)["spec"]
+    [container] = spec["template"]["spec"]["containers"]
+    return spec, spec["template"]["spec"], container
+servers = [server("transcribe"), server("transcribe-gpu")]
+deployment, pod, container = servers[0]
+gpu, gpu_pod, gpu_container = servers[1]
 '"$1" "$WORK_DIR/rendered.json" || fail "see above"
 }
 
@@ -29,6 +36,37 @@ assert deployment["replicas"] == 0, deployment["replicas"]
 assert container["image"] == "ghcr.io/5stackgg/transcribe:large-v3-turbo", container["image"]
 assert container["imagePullPolicy"] == "Always", container
 assert "imagePullSecrets" not in pod, pod["imagePullSecrets"]
+'
+}
+
+# Only the NVIDIA overlay has it, so a panel without such a GPU never pulls it.
+test_a_panel_with_nvidia_gpus_has_one_for_them_and_it_is_off() {
+    check '
+assert gpu["replicas"] == 0, gpu["replicas"]
+assert gpu_container["image"] == "ghcr.io/5stackgg/transcribe:large-v3-turbo-cuda", gpu_container["image"]
+assert gpu_container["imagePullPolicy"] == "Always", gpu_container
+assert "imagePullSecrets" not in gpu_pod, gpu_pod["imagePullSecrets"]
+'
+    assert_not_contains "$(kubectl kustomize "$TEST_ROOT/base")" "transcribe:large-v3-turbo-cuda"
+}
+
+# The api moves it from node to node by name, and stops it there the moment a
+# stream, render or match takes the node: it must not hold the GPU for itself.
+test_on_a_gpu_it_holds_no_slot_and_gives_way_at_once() {
+    check '
+[term] = gpu_pod["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
+assert term["matchExpressions"] == [{"key": "nvidia-gpu", "operator": "In", "values": ["true"]}], term
+assert gpu_pod["runtimeClassName"] == "nvidia", gpu_pod
+assert {"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"} in gpu_pod["tolerations"], gpu_pod
+assert not [name for part in gpu_container["resources"].values() for name in part if "gpu" in name], gpu_container["resources"]
+assert gpu_pod["terminationGracePeriodSeconds"] <= 5, gpu_pod
+assert gpu["strategy"] == {"type": "Recreate"}, gpu["strategy"]
+assert gpu_pod["priorityClassName"] == pod["priorityClassName"], gpu_pod
+variables = {variable["name"]: variable["value"] for variable in gpu_container["env"]}
+assert variables["NVIDIA_DRIVER_CAPABILITIES"] == "compute,utility", variables
+def gib(value):
+    return float(value[:-2]) / (1024 if value.endswith("Mi") else 1)
+assert gib(gpu_container["resources"]["requests"]["memory"]) <= 0.25, gpu_container["resources"]
 '
 }
 
@@ -45,13 +83,25 @@ for binding in (i for i in items if i["kind"] == "RoleBinding"):
 assert {"get", "patch"} <= granted["deployments"], granted
 assert "list" in granted["pods"], granted
 '
+    check '
+api = one("Deployment", "api")["spec"]["template"]["spec"]
+granted = set()
+for binding in (i for i in items if i["kind"] == "RoleBinding"):
+    if {"kind": "ServiceAccount", "name": api["serviceAccountName"]}.items() <= binding["subjects"][0].items():
+        for rule in one(binding["roleRef"]["kind"], binding["roleRef"]["name"])["rules"]:
+            if "deployments" in rule["resources"] and "transcribe-gpu" in rule.get("resourceNames", ["transcribe-gpu"]):
+                granted.update(rule["verbs"])
+assert {"get", "patch"} <= granted, granted
+'
 }
 
 test_only_the_api_reaches_it_and_it_reaches_nothing() {
     check '
-labels = deployment["template"]["metadata"]["labels"]
+def chosen(selector):
+    return sorted(i["metadata"]["name"] for i in items if i["kind"] == "Deployment"
+                  and selector.items() <= i["spec"]["template"]["metadata"]["labels"].items())
 policy = one("NetworkPolicy", "transcribe")["spec"]
-assert policy["podSelector"]["matchLabels"].items() <= labels.items(), policy
+assert chosen(policy["podSelector"]["matchLabels"]) == ["transcribe", "transcribe-gpu"], policy
 assert sorted(policy["policyTypes"]) == ["Egress", "Ingress"], policy
 assert policy.get("egress", []) == [], policy
 port = container["ports"][0]["containerPort"]
@@ -61,7 +111,7 @@ assert policy["ingress"] == [{
 }], policy
 assert one("Deployment", "api")["spec"]["template"]["metadata"]["labels"]["app"] == "api"
 service = one("Service", "transcribe")["spec"]
-assert service["type"] == "ClusterIP" and service["selector"].items() <= labels.items(), service
+assert service["type"] == "ClusterIP" and chosen(service["selector"]) == ["transcribe", "transcribe-gpu"], service
 assert [p["port"] for p in service["ports"]] == [5100], service
 assert not [i for i in items if i["kind"] in ("HTTPRoute", "Ingress") and "transcribe" in json.dumps(i)]
 '
@@ -117,15 +167,16 @@ test_every_panel_script_can_be_run() {
 
 test_it_holds_no_key_and_can_write_nothing_to_disk() {
     check '
-assert "volumes" not in pod and "volumeMounts" not in container, pod
-assert pod["automountServiceAccountToken"] is False, pod
-assert "envFrom" not in container, container
-assert all("valueFrom" not in variable for variable in container["env"]), container["env"]
-security = container["securityContext"]
-assert security["readOnlyRootFilesystem"] is True, security
-assert security["allowPrivilegeEscalation"] is False, security
-assert security["capabilities"] == {"drop": ["ALL"]}, security
-assert pod["securityContext"]["runAsNonRoot"] is True, pod["securityContext"]
+for _, pod, container in servers:
+    assert "volumes" not in pod and "volumeMounts" not in container, pod
+    assert pod["automountServiceAccountToken"] is False, pod
+    assert "envFrom" not in container, container
+    assert all("valueFrom" not in variable for variable in container["env"]), container["env"]
+    security = container["securityContext"]
+    assert security["readOnlyRootFilesystem"] is True, security
+    assert security["allowPrivilegeEscalation"] is False, security
+    assert security["capabilities"] == {"drop": ["ALL"]}, security
+    assert pod["securityContext"]["runAsNonRoot"] is True, pod["securityContext"]
 '
 }
 

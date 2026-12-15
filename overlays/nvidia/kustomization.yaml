@@ -6,3 +6,4 @@ resources:
   - nvidia-plugin.yaml
   - game-server-node-connector-nvidia.yaml
   - game-server-node-connector-nvidia-fallback.yaml
+  - transcribe-gpu.yaml

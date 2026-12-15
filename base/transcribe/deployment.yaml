@@ -18,6 +18,7 @@ spec:
     metadata:
       labels:
         app: transcribe
+        speech: "true"
     spec:
       priorityClassName: transcribe
       automountServiceAccountToken: false

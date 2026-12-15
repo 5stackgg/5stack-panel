@@ -1,0 +1,100 @@
+# The speech server on an NVIDIA GPU, which the api runs instead of the CPU one
+# while a GPU node has nothing else on its GPU. It holds no GPU slot, so it never
+# keeps a stream, render or match off a node: the api stops it the moment one of
+# them picks its node, and points it at a node by name when it starts it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transcribe-gpu
+  namespace: 5stack
+  labels:
+    app: transcribe-gpu
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: transcribe-gpu
+  template:
+    metadata:
+      labels:
+        app: transcribe-gpu
+        speech: "true"
+    spec:
+      priorityClassName: transcribe
+      runtimeClassName: nvidia
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # It drops the recording it is on as soon as it is told to stop.
+      terminationGracePeriodSeconds: 5
+      imagePullSecrets:
+        - name: ghcr-pull
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: nvidia-gpu
+                    operator: In
+                    values: ["true"]
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: transcribe
+          image: ghcr.io/5stackgg/transcribe:cuda
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 5100
+              protocol: TCP
+          env:
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: all
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: compute,utility
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 5100
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5100
+            periodSeconds: 10
+            timeoutSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5100
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 10
+          # Measured on an RTX 3080: 0.7 GB idle, 1.8 GB at most, and 1.3 GB of
+          # the GPU's memory. Like the CPU one it asks for less than it holds
+          # idle, so the kubelet evicts it before the game servers.
+          resources:
+            requests:
+              cpu: 20m
+              memory: 384Mi
+            limits:
+              cpu: "2"
+              memory: 4Gi

@@ -6,7 +6,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app: transcribe
+      speech: "true"
   policyTypes:
     - Ingress
     - Egress

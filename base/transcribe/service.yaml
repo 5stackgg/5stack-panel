@@ -4,8 +4,9 @@ metadata:
   name: transcribe
   namespace: 5stack
 spec:
+  # The CPU one, or on a panel with NVIDIA GPUs the GPU one: never both.
   selector:
-    app: transcribe
+    speech: "true"
   ports:
     - port: 5100
       targetPort: 5100

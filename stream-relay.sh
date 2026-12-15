@@ -34,7 +34,11 @@ if cf_load_token; then
         update_env_var "$PANEL_DIR/.5stack-env.config" CLOUDFLARE_STREAM_RELAY true
         ok "Updates keep the Worker deployed."
     fi
-    exit "$status"
+    if [ "$status" != 4 ]; then
+        exit "$status"
+    fi
+    warn "Signing in instead."
+    unset CLOUDFLARE_API_TOKEN
 fi
 
 cf_require_node

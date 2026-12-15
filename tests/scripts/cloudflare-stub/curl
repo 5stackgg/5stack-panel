@@ -180,6 +180,9 @@ if "Bearer %s" % state.get("token", "") not in auth:
 path = parsed.path[len("/client/v4"):]
 query = urllib.parse.parse_qs(parsed.query)
 log("%s %s%s" % (method, path, (" " + data) if data else ""))
+for call, code in state.get("errors", {}).items():
+    if call in (method + " " + path, method + " " + path + "?" + parsed.query):
+        reply(None, False, [{"code": code, "message": "error %d" % code}])
 parts = path.strip("/").split("/")
 zones = state.setdefault("zones", [])
 records = state.setdefault("records", [])
@@ -189,6 +192,10 @@ if parts == ["zones"]:
     reply([z for z in zones if z["name"] == name])
 if parts == ["user", "tokens", "verify"]:
     reply({"status": "active"})
+if parts[:1] == ["accounts"] and parts[2:4] == ["workers", "scripts"] and method == "GET":
+    if state.get("no_workers_write"):
+        reply(None, False, [{"code": 10000, "message": "Authentication error"}])
+    reply([{"id": name} for name in state.get("workers", {})])
 if parts[:1] == ["accounts"] and parts[2:4] == ["workers", "scripts"] and method == "PUT":
     if state.get("no_workers_write"):
         reply(None, False, [{"code": 10000, "message": "Authentication error"}])

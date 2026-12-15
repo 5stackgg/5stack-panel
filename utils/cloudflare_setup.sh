@@ -25,7 +25,8 @@
 # HTTPS. Behind the operator's own reverse proxy (REVERSE_PROXY=true) the panel
 # issues no certificates, so none of that is set up or checked, and a host goes
 # back to DNS-only only when Cloudflare can't reach the origin. With
-# CLOUDFLARE_ZONE set, only that zone is used.
+# CLOUDFLARE_ZONE set, only that zone is used. Exits 4 when Cloudflare turns the
+# token away, or the stream relay's token can't reach its zone or deploy a Worker.
 
 CF_SETUP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${PANEL_DIR:=$(cd "$CF_SETUP_DIR/.." && pwd)}"
@@ -101,20 +102,27 @@ cf_lower() {
     tr '[:upper:]' '[:lower:]' <<<"$1"
 }
 
+# cf_zone HOST -- the zone HOST is in. Fails with 2 and Cloudflare's last error
+# when a lookup failed and none found it, so an outage isn't a missing zone.
 cf_zone() {
-    local host candidate response
+    local host candidate response failed=""
     host="$(cf_lower "$1")"
     candidate="$host"
     while [[ "$candidate" == *.* ]]; do
         if [ -z "$CLOUDFLARE_ZONE" ] || [ "$candidate" = "$(cf_lower "$CLOUDFLARE_ZONE")" ]; then
-            response="$(cfa GET "/zones?name=$candidate&status=active")" || return 1
+            response="$(cfa GET "/zones?name=$candidate&status=active")" || return 2
             if jq -e '.result | length > 0' >/dev/null 2>&1 <<<"$response"; then
                 jq -r '.result[0] | "\(.id) \(.name) \(.plan.name // "unknown")"' <<<"$response"
                 return 0
             fi
+            cfa_ok <<<"$response" || failed="$response"
         fi
         candidate="${candidate#*.}"
     done
+    if [ -n "$failed" ]; then
+        printf '%s\n' "$failed"
+        return 2
+    fi
     return 1
 }
 
@@ -707,6 +715,7 @@ cf_tiered_cache() {
 cf_upload_worker() {
     local account="$1" dir response
     dir="$(mktemp -d)"
+    cf_fresh_key
     jq -nc --arg web "https://$(cf_lower "$WEB_DOMAIN")" \
         '{main_module: "worker.js", compatibility_date: "2025-04-29", bindings: [{type: "plain_text", name: "WEB_ORIGIN", text: $web}]}' >"$dir/metadata.json"
     response="$(printf 'header = "Authorization: Bearer %s"\n' "$CLOUDFLARE_API_TOKEN" |
@@ -717,6 +726,7 @@ cf_upload_worker() {
     rm -rf "$dir"
     if ! cfa_ok <<<"$response"; then
         err "Cloudflare refused the stream relay Worker: $(cfa_errors <<<"$response")"
+        cfa_denied <<<"$response" && return 4
         return 1
     fi
 }
@@ -742,6 +752,7 @@ cf_relay_route() {
     fi
     cfa_ok <<<"$response" || {
         err "Could not route $pattern to the stream relay Worker: $(cfa_errors <<<"$response")"
+        cfa_denied <<<"$response" && return 4
         return 1
     }
 }
@@ -757,8 +768,24 @@ cf_relay_answers() {
     return 1
 }
 
+# cf_allowed WHAT PATH -- fails with 4 when Cloudflare turns the token away on
+# PATH, and 1 when it doesn't answer.
+cf_allowed() {
+    local response
+    response="$(cfa GET "$2")"
+    if cfa_ok <<<"$response"; then
+        return 0
+    fi
+    if cfa_denied <<<"$response"; then
+        err "This token can't $1: $(cfa_errors <<<"$response")"
+        return 4
+    fi
+    err "Could not check that this token can $1: $(cfa_errors <<<"$response")"
+    return 1
+}
+
 cf_stream_relay() {
-    local host zone zone_id zone_name account out blocked
+    local host zone found zone_id zone_name account out blocked
     host="$(cf_lower "$GAME_STREAM_DOMAIN")"
     if [ -z "$host" ]; then
         err "The panel has no stream address (GAME_STREAM_DOMAIN), so there is nothing to relay."
@@ -768,25 +795,33 @@ cf_stream_relay() {
         err "The panel serves HTTPS on port $HTTPS_PORT, and a Cloudflare Worker only reaches port 443."
         return 1
     fi
-    zone="$(cf_zone "$host")" || {
-        err "$host isn't in a Cloudflare zone this token can read."
+    zone="$(cf_zone "$host")"
+    found=$?
+    if [ "$found" = 2 ] && ! cfa_denied <<<"$zone"; then
+        err "Could not look $host up in Cloudflare: $(cfa_errors <<<"$zone")"
         return 1
-    }
+    fi
+    if [ "$found" != 0 ]; then
+        err "$host isn't in a Cloudflare zone this token can read."
+        return 4
+    fi
     read -r zone_id zone_name _ <<<"$zone"
     if ! cf_covered "$host" "$zone_name" "$zone_id"; then
         err "$host is deeper than Cloudflare's free certificate covers, so a Worker can't serve it."
         return 1
     fi
-    cf_ready || return 1
-    cf_public_ip || return 1
     account="$(cfa GET "/zones/$zone_id" | jq -r '.result.account.id // empty')"
     if [ -z "$account" ]; then
         err "Could not read which Cloudflare account $zone_name is in."
         return 1
     fi
-    cf_upload_worker "$account" || return 1
+    cf_allowed "deploy Workers" "/accounts/$account/workers/scripts" || return
+    cf_allowed "add Worker routes on $zone_name" "/zones/$zone_id/workers/routes" || return
+    cf_ready || return 1
+    cf_public_ip || return 1
+    cf_upload_worker "$account" || return
     ok "Worker $CF_RELAY_WORKER deployed"
-    cf_relay_route "$zone_id" "$host/*" || return 1
+    cf_relay_route "$zone_id" "$host/*" || return
     ok "Route $host/* → $CF_RELAY_WORKER"
     cf_rules || return 1
     out="$(cf_sync_host "$zone_id" "$host" true false)" || return 1
@@ -831,7 +866,11 @@ cloudflare_setup() {
     }
     response="$(cfa GET "/zones?per_page=1")"
     if ! cfa_ok <<<"$response"; then
-        err "Cloudflare refused the API token: $(cfa_errors <<<"$response")"
+        if cfa_denied <<<"$response"; then
+            err "Cloudflare refused the API token: $(cfa_errors <<<"$response")"
+            return 4
+        fi
+        err "Could not reach Cloudflare's API: $(cfa_errors <<<"$response")"
         return 1
     fi
     case "$command" in

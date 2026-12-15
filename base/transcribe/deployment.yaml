@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transcribe
+  namespace: 5stack
+  labels:
+    app: transcribe
+spec:
+  # Off until an administrator turns transcription on: it takes a few GB of
+  # memory. The api scales it, and puts it back after an update applied this.
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: transcribe
+  template:
+    metadata:
+      labels:
+        app: transcribe
+    spec:
+      priorityClassName: transcribe
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      # Never beside the game servers unless an administrator puts the label
+      # there: update.sh gives it to the api's node when no node has it.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: 5stack-transcribe
+                    operator: In
+                    values:
+                      - "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: transcribe
+          image: ghcr.io/5stackgg/transcribe:large-v3-turbo
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 5100
+              protocol: TCP
+          env:
+            - name: OMP_NUM_THREADS
+              value: "3"
+            - name: OPENBLAS_NUM_THREADS
+              value: "3"
+          # With no volume to write to either, nothing of a recording can be
+          # left on disk.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 5100
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5100
+            periodSeconds: 10
+            timeoutSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5100
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 10
+          # Below every model's idle memory, so it is evicted before the games.
+          resources:
+            requests:
+              cpu: 20m
+              memory: 256Mi
+            limits:
+              cpu: "3"
+              memory: 4Gi

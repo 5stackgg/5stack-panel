@@ -1,0 +1,8 @@
+# Below everything else, so a match that needs the room pushes it off the node.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: transcribe
+value: -10
+preemptionPolicy: Never
+description: Team voice to text. Any other pod may take its place.

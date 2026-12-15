@@ -118,6 +118,12 @@ if [ -z "$(kubectl --kubeconfig=$KUBECONFIG get nodes -l 5stack-demo-parser=true
     kubectl --kubeconfig=$KUBECONFIG label node $(kubectl --kubeconfig=$KUBECONFIG get nodes -l 5stack-api=true -o jsonpath='{.items[0].metadata.name}') 5stack-demo-parser=true --overwrite
 fi
 
+# The speech server goes where this label is, off the game servers' nodes unless
+# an administrator moves it. The api's node to begin with.
+if [ -z "$(kubectl --kubeconfig=$KUBECONFIG get nodes -l 5stack-transcribe=true -o name)" ]; then
+    kubectl --kubeconfig=$KUBECONFIG label node $(kubectl --kubeconfig=$KUBECONFIG get nodes -l 5stack-api=true -o jsonpath='{.items[0].metadata.name}') 5stack-transcribe=true --overwrite
+fi
+
 apply_overlay "$OVERLAY" || die "failed to apply $OVERLAY"
 ok "overlay applied"
 

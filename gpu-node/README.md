@@ -60,7 +60,7 @@ curl -fsSLO https://raw.githubusercontent.com/5stackgg/5stack-panel/main/gpu-nod
    Clips** on the node's card under **Found on your nodes**, then **Use It** (for an
    AMD APU, tick **Built into the processor** in that confirm). From the terminal of a panel that runs the
    5Stack service: `sudo 5stack gpu use <node>`. NVIDIA and AMD nodes can share
-   a panel; live Twitch streams still run only on NVIDIA nodes.
+   a panel.
 
    Only a panel installed from a git checkout without the 5Stack service runs
    `./setup-gpu-nodes.sh`, from an up-to-date checkout (`git pull` first). On a

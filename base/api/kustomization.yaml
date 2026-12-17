@@ -19,3 +19,4 @@ resources:
   - network-policy-studio-program.yaml
   - network-policy-teamspeak.yaml
   - plugin-databases-secret.yaml
+  - teamspeak-servers-secret.yaml

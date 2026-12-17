@@ -57,6 +57,13 @@ rules:
     verbs:
       - create
       - get
+  # Raises a pinned game server's memory while it runs.
+  - apiGroups:
+      - ''
+    resources:
+      - pods/resize
+    verbs:
+      - patch
   - apiGroups:
       - ''
     resources:

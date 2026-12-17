@@ -13,3 +13,11 @@ rules:
     verbs:
       - get
       - patch
+  # CoreDNS and the like reserve CPU on game server nodes too, which the api
+  # leaves free when it gives servers a core of their own.
+  - apiGroups:
+      - ''
+    resources:
+      - pods
+    verbs:
+      - list

@@ -13,6 +13,9 @@ spec:
     - ports:
         - protocol: UDP
           port: 9987
+    # ServerQuery, and the recorder beside TeamSpeak in the same pod. The
+    # recorder also checks a token: game servers on the node use the host's
+    # network, which this policy doesn't reliably stop.
     - from:
         - podSelector:
             matchLabels:
@@ -20,3 +23,5 @@ spec:
       ports:
         - protocol: TCP
           port: 10011
+        - protocol: TCP
+          port: 5200

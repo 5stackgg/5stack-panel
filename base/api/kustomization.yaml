@@ -17,4 +17,5 @@ resources:
   - rbac/k3s-chart-role-binding.yaml
   - network-policy-chat-video-faststart.yaml
   - network-policy-studio-program.yaml
+  - network-policy-teamspeak.yaml
   - plugin-databases-secret.yaml

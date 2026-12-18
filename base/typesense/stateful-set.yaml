@@ -34,7 +34,7 @@ spec:
           resources:
             requests:
               memory: "256Mi"
-              cpu: "250m"
+              cpu: "25m"
           ports:
             - containerPort: 8108
           startupProbe:

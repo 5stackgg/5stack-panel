@@ -500,7 +500,7 @@ timescaledb_upgrade_container_tail() {
           resources:
             requests:
               memory: "512Mi"
-              cpu: "500m"
+              cpu: "250m"
           env:
             - name: NEW_MAJOR
               value: "$TIMESCALEDB_MAJOR"

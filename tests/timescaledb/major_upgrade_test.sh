@@ -309,7 +309,7 @@ test_job_carries_resource_requests() {
     planned_upgrade
     manifest_yaml="$(timescaledb_upgrade_job_manifest)"
     assert_eq "$(grep -c 'memory: "512Mi"' <<<"$manifest_yaml")" 2
-    assert_eq "$(grep -c 'cpu: "500m"' <<<"$manifest_yaml")" 2
+    assert_eq "$(grep -c 'cpu: "250m"' <<<"$manifest_yaml")" 2
 }
 
 test_successful_upgrade_removes_the_job() {

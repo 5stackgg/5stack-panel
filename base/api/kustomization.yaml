@@ -20,3 +20,11 @@ resources:
   - network-policy-teamspeak.yaml
   - plugin-databases-secret.yaml
   - teamspeak-servers-secret.yaml
+
+# Hashed name: a new TeamSpeak image rolls the api, which restarts TeamSpeak
+# once nobody is on it.
+configMapGenerator:
+  - name: api-teamspeak
+    namespace: 5stack
+    envs:
+      - teamspeak.env

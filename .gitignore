@@ -5,6 +5,9 @@
 # Don't ignore example files
 !*.env.example
 
+# The TeamSpeak image the image-updates workflow moves
+!base/api/teamspeak.env
+
 kustomize
 
 custom

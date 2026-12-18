@@ -92,7 +92,8 @@ test_api_allowlist_paths_reach_their_backends() {
     local entry path backend
     for entry in /me:api /system/healthz:api /system/logs/download:api /matches/1/live:api /twitch/x:api \
         /game-server-node/script:api /game-server-node/ping/1:api /game-server-node/offline-tool/1:api /avatars/1.png:api /trophies/x:api \
-        /branding/logo:api /news/1:api /utility/x:api /custom-pages/x:api /plugins/authorize/x:api \
+        /branding/logo:api /news/1:api /utility/x:api /custom-pages/x:api /plugins/detect:api \
+        "/plugins/detect?url=x:api" \
         /huds/x.zip:api /events/media/1:api /snapshots/1:api /steam-match-history/upload:api /clip-views/1:api \
         /voice/1:api /notifications/1:api /recaps/1:api /chat/1:api /support-tickets/1:api /discord-activity/token:api /sanctions/server/1:api /file-manager/upload:api /mediamtx/stats:api /studios/x/crew/me/status:api \
         /5stack/knock:api /v1/graphql:hasura; do
@@ -110,6 +111,19 @@ test_paths_outside_the_allowlist_are_404() {
     for path in / /nope /matchesx /me/x /system/healthz/x /system/logs /v3 /ws /auth/steam /mediamtx /5stack /5stack/knock/x \
         /v1/graphqlx /v1/metadata /v1/query /v1/version /v1alpha1/config /v2/query /console \
         /studio-pod/x/outputs /studio-pod/x/status /studiosx; do
+        call https "$API" "$path"
+        expect_code 404
+    done
+}
+
+# The api serves in-cluster routes such as /plugins/wallet and matches paths
+# in any letter case, so only the exact public plugin paths may pass.
+test_only_the_public_plugin_paths_reach_the_api() {
+    local path
+    call https "$API" /plugins/authorize
+    expect_code 401
+    for path in /plugins /plugins/ /plugins/wallet /plugins/wallet/move /plugins/Wallet/move /plugins/WALLET/1 \
+        /plugins/authorize/x /plugins/detect/ /plugins/Detect /Plugins/authorize /plugins//wallet/move; do
         call https "$API" "$path"
         expect_code 404
     done
@@ -695,6 +709,7 @@ start_long_requests
 for name in \
     test_api_allowlist_paths_reach_their_backends \
     test_paths_outside_the_allowlist_are_404 \
+    test_only_the_public_plugin_paths_reach_the_api \
     test_hasura_healthz_is_rewritten \
     test_what_web_does_not_serve_sends_the_transport_headers \
     test_web_host_sends_its_api_paths_to_the_api \

@@ -38,14 +38,15 @@ rules:
     verbs:
       - get
       - list
-  # Only the plugin databases' passwords: never create, which could mint
-  # a service account token.
+  # Only the plugin databases' and TeamSpeak servers' passwords: never create,
+  # which could mint a service account token.
   - apiGroups:
       - ''
     resources:
       - secrets
     resourceNames:
       - plugin-databases
+      - teamspeak-servers
     verbs:
       - get
       - patch

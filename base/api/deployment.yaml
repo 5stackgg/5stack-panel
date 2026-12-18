@@ -108,6 +108,9 @@ spec:
                   name: mediamtx-passwords
                   key: MEDIAMTX_VIEWER_PASSWORD
           envFrom:
+            # Before api-config, so a TEAMSPEAK_IMAGE set there wins.
+            - configMapRef:
+                name: api-teamspeak
             - configMapRef:
                 name: api-config
             - secretRef:

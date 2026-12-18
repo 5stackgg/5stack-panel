@@ -46,5 +46,5 @@ spec:
             periodSeconds: 30
           resources:
             requests:
-              cpu: 200m
+              cpu: 25m
               memory: 256Mi

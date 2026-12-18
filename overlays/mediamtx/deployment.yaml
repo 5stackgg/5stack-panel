@@ -115,7 +115,7 @@ spec:
           # this one process, on the node that also runs Postgres and the API.
           # No CPU limit: throttling a media relay shows up as jitter.
           resources:
-            requests: { cpu: 500m, memory: 256Mi }
+            requests: { cpu: 50m, memory: 256Mi }
       volumes:
         - name: config
           configMap:

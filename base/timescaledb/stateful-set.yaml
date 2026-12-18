@@ -42,7 +42,7 @@ spec:
           resources:
             requests:
               memory: "512Mi"
-              cpu: "500m"
+              cpu: "250m"
           args:
             - postgres
             - '-c'

@@ -89,6 +89,10 @@ calls() {
     grep -E ' (patch helmchart|delete job) ' "$WORK_DIR/calls" 2>/dev/null || true
 }
 
+applied_policies() {
+    grep -o '^  failurePolicy: [a-z]*' "$WORK_DIR/server-side-applied" | cut -d' ' -f4 | tr '\n' ' '
+}
+
 test_a_rerun_after_a_failed_install_tries_it_again() {
     touch "$WORK_DIR/job-failed"
     echo "Error: context deadline exceeded" >"$WORK_DIR/job-logs"
@@ -102,7 +106,7 @@ test_a_release_waiting_for_intervention_is_reinstalled_on_the_rerun() {
     touch "$WORK_DIR/job-failed"
     printf '%s\n' "9 deployed" "10 failed" >"$WORK_DIR/releases-gateway"
     run_install_chart
-    assert_contains "$(calls)" "patch helmchart gateway -n kube-system --type merge -p {\"spec\":{\"failurePolicy\":\"reinstall\"}}"
+    assert_eq "$(applied_policies)" "reinstall abort "
     assert_contains "$(cat "$WORK_DIR/output")" "reinstalling it"
 }
 
@@ -111,6 +115,25 @@ test_a_failed_job_on_a_deployed_release_is_just_run_again() {
     printf '%s\n' "1 superseded" "2 deployed" >"$WORK_DIR/releases-gateway"
     run_install_chart
     assert_eq "$(calls)" "--kubeconfig=/dev/null delete job helm-install-gateway -n kube-system"
+}
+
+# A k3s upgrade re-runs every HelmChart on its new helm image. One that fails
+# there leaves its release failed under a Job marked Complete.
+test_a_release_left_failed_under_a_complete_job_is_reinstalled_with_the_change() {
+    printf '%s\n' 1 2 >"$WORK_DIR/helmchart-generations"
+    printf '%s\n' "1 deployed" "2 failed" >"$WORK_DIR/releases-gateway"
+    printf '%s\n' "uid-2|True|" "uid-3|True|" >"$WORK_DIR/job-states"
+    run_install_chart
+    assert_eq "$(applied_policies)" "reinstall abort "
+}
+
+test_a_failed_upgrade_putting_abort_back_fails_the_run() {
+    printf '%s\n' "1 deployed" "2 failed" >"$WORK_DIR/releases-gateway"
+    printf '%s\n' "uid-2|True|" "uid-2|True|" "uid-3||True" >"$WORK_DIR/job-states"
+    if install_chart; then
+        fail "install_helm_chart succeeded before the Job that put abort back had run"
+    fi
+    assert_contains "$(cat "$WORK_DIR/output")" "helm-controller could not apply gateway"
 }
 
 test_a_failed_install_shows_helms_error_from_before_its_pod_went() {

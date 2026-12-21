@@ -78,6 +78,8 @@ case "$args" in
         name="$(printf '%s' "$args" | sed -n 's/.*metadata\.name=\([^ ]*\).*/\1/p')"
         if [ -f "$WORK_DIR/helmcharts-$name" ]; then cat "$WORK_DIR/helmcharts-$name"; fi
         ;;
+    *" get pods -n kube-system -l batch.kubernetes.io/job-name="*) if [ -f "$WORK_DIR/job-pod" ]; then cat "$WORK_DIR/job-pod"; fi ;;
+    *" get events -n kube-system --field-selector involvedObject.name=helm-install-"*) if [ -f "$WORK_DIR/job-pod-events" ]; then cat "$WORK_DIR/job-pod-events"; fi ;;
     *" get secrets "*)
         name="$(printf '%s' "$args" | sed -n 's/.*owner=helm,name=\([^ ]*\).*/\1/p')"
         if [ -f "$WORK_DIR/releases-$name" ]; then cat "$WORK_DIR/releases-$name"; fi

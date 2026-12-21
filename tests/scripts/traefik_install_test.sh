@@ -77,12 +77,12 @@ install_chart() {
         source "$TEST_ROOT/utils/output_redirect.sh"
         # shellcheck source=utils/install_traefik.sh
         source "$TEST_ROOT/utils/install_traefik.sh"
-        install_helm_chart gateway "$TEST_ROOT/charts/gateway" ""
+        install_helm_chart "${1:-gateway}" "$TEST_ROOT/charts/${1:-gateway}" ""
     ) >"$WORK_DIR/output" 2>&1
 }
 
 run_install_chart() {
-    install_chart || fail "install_helm_chart exited $?: $(cat "$WORK_DIR/output")"
+    install_chart "$@" || fail "install_helm_chart exited $?: $(cat "$WORK_DIR/output")"
 }
 
 calls() {
@@ -134,6 +134,35 @@ test_a_failed_upgrade_putting_abort_back_fails_the_run() {
         fail "install_helm_chart succeeded before the Job that put abort back had run"
     fi
     assert_contains "$(cat "$WORK_DIR/output")" "helm-controller could not apply gateway"
+}
+
+test_a_failed_reinstall_puts_abort_back() {
+    echo "1 failed" >"$WORK_DIR/releases-gateway"
+    printf '%s\n' "uid-2||" "uid-2||True" >"$WORK_DIR/job-states"
+    if install_chart; then
+        fail "install_helm_chart succeeded for a failed reinstall"
+    fi
+    assert_eq "$(applied_policies)" "reinstall abort "
+}
+
+test_reinstalling_gateway_crds_leaves_the_panel_up() {
+    echo "1 failed" >"$WORK_DIR/releases-gateway-crds"
+    printf '%s\n' "uid-2|True|" "uid-3|True|" >"$WORK_DIR/job-states"
+    run_install_chart gateway-crds
+    assert_contains "$(cat "$WORK_DIR/output")" "reinstalling it"
+    assert_not_contains "$(cat "$WORK_DIR/output")" "offline"
+}
+
+test_a_pod_that_never_ran_helm_says_why() {
+    echo "uid-2||True" >"$WORK_DIR/job-states"
+    echo "helm-install-gateway-x7k2p ContainerCreating" >"$WORK_DIR/job-pod"
+    echo 'FailedMount   MountVolume.SetUp failed for volume "content"' >"$WORK_DIR/job-pod-events"
+    if install_chart; then
+        fail "install_helm_chart succeeded for a failed Job"
+    fi
+    assert_contains "$(cat "$WORK_DIR/output")" "its pod helm-install-gateway-x7k2p is ContainerCreating"
+    assert_contains "$(cat "$WORK_DIR/output")" "MountVolume.SetUp failed"
+    assert_not_contains "$(cat "$WORK_DIR/output")" "already gone"
 }
 
 test_a_failed_install_shows_helms_error_from_before_its_pod_went() {

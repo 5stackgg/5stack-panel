@@ -425,7 +425,7 @@ helm_chart_manifest() {
 
 install_helm_chart() {
     local name="$1" dir="$2" values="$3"
-    local manifest chart policy=abort old_generation new_generation old_uid uid complete failed deadline last_failed logs helm_error=""
+    local manifest chart policy old_generation new_generation old_uid uid complete failed deadline last_failed logs helm_error=""
     local -a kc=()
     [ -n "${KUBECONFIG:-}" ] && kc=(--kubeconfig="$KUBECONFIG")
 
@@ -444,8 +444,8 @@ install_helm_chart() {
 
     # abort, not the default reinstall: a failed upgrade must leave the running
     # Traefik alone rather than uninstall it.
+    policy=abort
     if [[ "$(helm_release_status "$name")" =~ ^(failed|pending-install|pending-rollback|uninstalling)$ ]]; then
-        warn "The last $name release failed; reinstalling it, so the panel is offline for a few seconds"
         policy=reinstall
     fi
     chart="$(chart_archive "$dir" | base64 | tr -d '\n')"
@@ -461,6 +461,9 @@ install_helm_chart() {
     if ! output_redirect kubectl "${kc[@]}" apply --server-side --force-conflicts --field-manager=5stack-panel -f "$manifest"; then
         err "could not apply HelmChart $name (k3s's helm-controller is required)"
         return 1
+    fi
+    if [ "$policy" = reinstall ]; then
+        warn "The last $name release failed; reinstalling it, so the panel is offline for a few seconds"
     fi
     new_generation="$(kubectl "${kc[@]}" get helmchart "$name" -n kube-system -o jsonpath='{.metadata.generation}')"
     if [ "$new_generation" = "$old_generation" ]; then

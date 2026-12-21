@@ -92,7 +92,7 @@ spec:
               mountPath: /var/run/plugin-db-pooler
       containers:
         - name: pgbouncer
-          image: ghcr.io/cloudnative-pg/pgbouncer:1.26.1@sha256:6c91fd7383b8b098bc0c3b71dba4e98bd568c0d301b9fc66027fbc23259c6a7d
+          image: ghcr.io/cloudnative-pg/pgbouncer:1.26.2@sha256:8de393efefa500815547af9008474a8af5ae7b1d50ef2197a027443c345d7b28
           args:
             - /etc/pgbouncer/pgbouncer.ini
           securityContext:

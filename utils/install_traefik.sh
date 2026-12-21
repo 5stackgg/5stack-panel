@@ -394,28 +394,38 @@ chart_archive() {
 # failurePolicy abort refuses every new attempt until someone intervenes, and
 # without a helm binary the only way out is a reinstall: done on the re-run, not
 # the run that failed, so a failed upgrade never takes Traefik down on its own.
-# helm-controller turns a release left pending (other than an upgrade, which it
-# retries) into a failed one before it gives up on it.
-retry_helm_chart() {
-    local name="$1" status
+# A k3s upgrade re-runs every HelmChart on its new helm image, and one that fails
+# there leaves its release failed under a Job marked Complete, so the release
+# records decide whether to reinstall, not the Job. The reinstall goes in the
+# same apply as the change: applying abort first starts a Job that helm-controller
+# won't replace until it has failed. helm-controller turns a release left pending
+# (other than an upgrade, which it retries) into a failed one before it gives up
+# on it.
+helm_release_status() {
     local -a kc=()
     [ -n "${KUBECONFIG:-}" ] && kc=(--kubeconfig="$KUBECONFIG")
 
-    status="$(kubectl "${kc[@]}" -n traefik get secrets -l "owner=helm,name=$name" \
+    kubectl "${kc[@]}" -n traefik get secrets -l "owner=helm,name=$1" \
         -o jsonpath='{range .items[*]}{.metadata.labels.version}{" "}{.metadata.labels.status}{"\n"}{end}' 2>/dev/null |
-        sort -n | tail -n 1 | cut -d' ' -f2)"
-    if [[ "$status" =~ ^(failed|pending-install|pending-rollback|uninstalling)$ ]]; then
-        warn "The last $name release failed; reinstalling it, so the panel is offline for a few seconds"
-        output_redirect kubectl "${kc[@]}" patch helmchart "$name" -n kube-system --type merge \
-            -p '{"spec":{"failurePolicy":"reinstall"}}' || return 1
-    else
-        output_redirect kubectl "${kc[@]}" delete job "helm-install-$name" -n kube-system || return 1
+        sort -n | tail -n 1 | cut -d' ' -f2
+}
+
+helm_chart_manifest() {
+    local name="$1" chart="$2" values="$3" policy="$4"
+
+    printf 'apiVersion: helm.cattle.io/v1\nkind: HelmChart\nmetadata:\n  name: %s\n  namespace: kube-system\n' "$name"
+    printf 'spec:\n  targetNamespace: traefik\n  createNamespace: true\n'
+    printf '  failurePolicy: %s\n  backOffLimit: 3\n' "$policy"
+    printf '  chartContent: %s\n' "$chart"
+    if [ -n "$values" ]; then
+        printf '  valuesContent: |\n'
+        printf '%s\n' "$values" | sed 's/^/    /'
     fi
 }
 
 install_helm_chart() {
     local name="$1" dir="$2" values="$3"
-    local manifest old_generation new_generation old_uid uid complete failed deadline last_failed logs helm_error=""
+    local manifest chart policy old_generation new_generation old_uid uid complete failed deadline last_failed logs helm_error=""
     local -a kc=()
     [ -n "${KUBECONFIG:-}" ] && kc=(--kubeconfig="$KUBECONFIG")
 
@@ -432,18 +442,14 @@ install_helm_chart() {
     manifest="$(mktemp)"
     trap 'rm -f "$manifest"' RETURN
 
-    {
-        printf 'apiVersion: helm.cattle.io/v1\nkind: HelmChart\nmetadata:\n  name: %s\n  namespace: kube-system\n' "$name"
-        printf 'spec:\n  targetNamespace: traefik\n  createNamespace: true\n'
-        # abort, not the default reinstall: a failed upgrade must leave the
-        # running Traefik alone rather than uninstall it.
-        printf '  failurePolicy: abort\n  backOffLimit: 3\n'
-        printf '  chartContent: %s\n' "$(chart_archive "$dir" | base64 | tr -d '\n')"
-        if [ -n "$values" ]; then
-            printf '  valuesContent: |\n'
-            printf '%s\n' "$values" | sed 's/^/    /'
-        fi
-    } >"$manifest"
+    # abort, not the default reinstall: a failed upgrade must leave the running
+    # Traefik alone rather than uninstall it.
+    policy=abort
+    if [[ "$(helm_release_status "$name")" =~ ^(failed|pending-install|pending-rollback|uninstalling)$ ]]; then
+        policy=reinstall
+    fi
+    chart="$(chart_archive "$dir" | base64 | tr -d '\n')"
+    helm_chart_manifest "$name" "$chart" "$values" "$policy" >"$manifest"
 
     old_generation="$(kubectl "${kc[@]}" get helmchart "$name" -n kube-system -o jsonpath='{.metadata.generation}' 2>/dev/null)"
     old_uid="$(kubectl "${kc[@]}" get job "helm-install-$name" -n kube-system -o jsonpath='{.metadata.uid}' 2>/dev/null)"
@@ -456,10 +462,13 @@ install_helm_chart() {
         err "could not apply HelmChart $name (k3s's helm-controller is required)"
         return 1
     fi
+    if [ "$policy" = reinstall ]; then
+        warn "The last $name release failed; reinstalling it, so the panel is offline for a few seconds"
+    fi
     new_generation="$(kubectl "${kc[@]}" get helmchart "$name" -n kube-system -o jsonpath='{.metadata.generation}')"
     if [ "$new_generation" = "$old_generation" ]; then
         if [ "$last_failed" = "True" ]; then
-            retry_helm_chart "$name" || return 1
+            output_redirect kubectl "${kc[@]}" delete job "helm-install-$name" -n kube-system || return 1
         else
             old_uid=""
         fi
@@ -472,7 +481,17 @@ install_helm_chart() {
             -o jsonpath='{.metadata.uid}{"|"}{.status.conditions[?(@.type=="Complete")].status}{"|"}{.status.conditions[?(@.type=="Failed")].status}{"\n"}' 2>/dev/null)
         if [ -n "$uid" ] && [ "$uid" != "$old_uid" ]; then
             if [ "$complete" = "True" ]; then
-                return 0
+                if [ "$policy" = abort ]; then
+                    return 0
+                fi
+                policy=abort
+                old_uid="$uid"
+                helm_chart_manifest "$name" "$chart" "$values" "$policy" >"$manifest"
+                if ! output_redirect kubectl "${kc[@]}" apply --server-side --force-conflicts --field-manager=5stack-panel -f "$manifest"; then
+                    err "could not put failurePolicy abort back on HelmChart $name"
+                    return 1
+                fi
+                continue
             fi
             if [ "$failed" = "True" ]; then
                 err "helm-controller could not apply $name:"

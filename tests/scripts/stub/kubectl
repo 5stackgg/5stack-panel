@@ -39,6 +39,7 @@ case "$args" in
     *" apply --server-side "*)
         if [ -n "$file" ]; then cat "$file" >>"$WORK_DIR/server-side-applied"; fi
         if [ -f "$WORK_DIR/job-retried" ]; then touch "$WORK_DIR/job-reapplied"; fi
+        if [ -n "$file" ] && grep -q '^  failurePolicy: reinstall$' "$file"; then touch "$WORK_DIR/job-retried"; fi
         ;;
     *" apply -f - "*) cat >"$WORK_DIR/applied" ;;
     *" get service traefik "*'{.spec.type}'*)

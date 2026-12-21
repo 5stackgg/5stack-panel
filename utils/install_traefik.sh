@@ -462,7 +462,10 @@ install_helm_chart() {
         err "could not apply HelmChart $name (k3s's helm-controller is required)"
         return 1
     fi
-    if [ "$policy" = reinstall ]; then
+    # gateway-crds marks every object keep, so reinstalling it leaves Traefik serving.
+    if [ "$policy" = reinstall ] && [ "$name" = gateway-crds ]; then
+        warn "The last $name release failed; reinstalling it"
+    elif [ "$policy" = reinstall ]; then
         warn "The last $name release failed; reinstalling it, so the panel is offline for a few seconds"
     fi
     new_generation="$(kubectl "${kc[@]}" get helmchart "$name" -n kube-system -o jsonpath='{.metadata.generation}')"
@@ -497,7 +500,7 @@ install_helm_chart() {
                 err "helm-controller could not apply $name:"
                 show_helm_error "$name" "$helm_error"
                 err "Run ./update.sh again to retry it"
-                return 1
+                break
             fi
             # The Job restarts helm inside its pod and deletes the pod when it
             # gives up, so helm's error is read while the pod is still there.
@@ -507,19 +510,39 @@ install_helm_chart() {
         if [ "$SECONDS" -ge "$deadline" ]; then
             err "helm-controller did not apply $name in time:"
             show_helm_error "$name" "$helm_error"
-            return 1
+            break
         fi
         sleep 3
     done
+
+    # Left on reinstall, the next failed upgrade would uninstall Traefik.
+    if [ "$policy" = reinstall ]; then
+        helm_chart_manifest "$name" "$chart" "$values" abort >"$manifest"
+        output_redirect kubectl "${kc[@]}" apply --server-side --force-conflicts --field-manager=5stack-panel -f "$manifest" ||
+            err "could not put failurePolicy abort back on HelmChart $name"
+    fi
+    return 1
 }
 
 show_helm_error() {
+    local pod reason
     local -a kc=()
     [ -n "${KUBECONFIG:-}" ] && kc=(--kubeconfig="$KUBECONFIG")
 
     if [ -n "$2" ]; then
         printf '%s\n' "$2" >&2
-    elif ! kubectl "${kc[@]}" logs "job/helm-install-$1" -n kube-system --tail=30 --pod-running-timeout=5s >&2 2>/dev/null; then
-        err "helm-install-$1 left no logs: its pod is already gone"
+        return
     fi
+    if kubectl "${kc[@]}" logs "job/helm-install-$1" -n kube-system --tail=30 --pod-running-timeout=5s >&2 2>/dev/null; then
+        return
+    fi
+    read -r pod reason < <(kubectl "${kc[@]}" get pods -n kube-system -l "batch.kubernetes.io/job-name=helm-install-$1" \
+        -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[0].state.waiting.reason}{"\n"}{end}' 2>/dev/null | tail -n 1)
+    if [ -z "$pod" ]; then
+        err "helm-install-$1 left no logs: its pod is already gone"
+        return
+    fi
+    err "helm-install-$1 never ran helm: its pod $pod is ${reason:-not running}"
+    kubectl "${kc[@]}" get events -n kube-system --field-selector "involvedObject.name=$pod" \
+        -o custom-columns=REASON:.reason,MESSAGE:.message --no-headers >&2 2>/dev/null
 }

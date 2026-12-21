@@ -394,28 +394,23 @@ chart_archive() {
 # failurePolicy abort refuses every new attempt until someone intervenes, and
 # without a helm binary the only way out is a reinstall: done on the re-run, not
 # the run that failed, so a failed upgrade never takes Traefik down on its own.
-# helm-controller turns a release left pending (other than an upgrade, which it
-# retries) into a failed one before it gives up on it.
-retry_helm_chart() {
-    local name="$1" status
+# A k3s upgrade re-runs every HelmChart on its new helm image, and one that fails
+# there leaves its release failed under a Job marked Complete, so the release
+# records decide, not the Job. helm-controller turns a release left pending
+# (other than an upgrade, which it retries) into a failed one before it gives up
+# on it.
+helm_release_status() {
     local -a kc=()
     [ -n "${KUBECONFIG:-}" ] && kc=(--kubeconfig="$KUBECONFIG")
 
-    status="$(kubectl "${kc[@]}" -n traefik get secrets -l "owner=helm,name=$name" \
+    kubectl "${kc[@]}" -n traefik get secrets -l "owner=helm,name=$1" \
         -o jsonpath='{range .items[*]}{.metadata.labels.version}{" "}{.metadata.labels.status}{"\n"}{end}' 2>/dev/null |
-        sort -n | tail -n 1 | cut -d' ' -f2)"
-    if [[ "$status" =~ ^(failed|pending-install|pending-rollback|uninstalling)$ ]]; then
-        warn "The last $name release failed; reinstalling it, so the panel is offline for a few seconds"
-        output_redirect kubectl "${kc[@]}" patch helmchart "$name" -n kube-system --type merge \
-            -p '{"spec":{"failurePolicy":"reinstall"}}' || return 1
-    else
-        output_redirect kubectl "${kc[@]}" delete job "helm-install-$name" -n kube-system || return 1
-    fi
+        sort -n | tail -n 1 | cut -d' ' -f2
 }
 
 install_helm_chart() {
     local name="$1" dir="$2" values="$3"
-    local manifest old_generation new_generation old_uid uid complete failed deadline last_failed logs helm_error=""
+    local manifest old_generation new_generation old_uid uid complete failed deadline last_failed release logs helm_error="" reinstalling=""
     local -a kc=()
     [ -n "${KUBECONFIG:-}" ] && kc=(--kubeconfig="$KUBECONFIG")
 
@@ -449,6 +444,7 @@ install_helm_chart() {
     old_uid="$(kubectl "${kc[@]}" get job "helm-install-$name" -n kube-system -o jsonpath='{.metadata.uid}' 2>/dev/null)"
     last_failed="$(kubectl "${kc[@]}" get job "helm-install-$name" -n kube-system \
         -o jsonpath='{.status.conditions[?(@.type=="Failed")].status}' 2>/dev/null)"
+    release="$(helm_release_status "$name")"
 
     # Server-side: chartContent is far past the 256KiB a client-side apply can
     # keep in its last-applied annotation.
@@ -457,9 +453,14 @@ install_helm_chart() {
         return 1
     fi
     new_generation="$(kubectl "${kc[@]}" get helmchart "$name" -n kube-system -o jsonpath='{.metadata.generation}')"
-    if [ "$new_generation" = "$old_generation" ]; then
+    if [[ "$release" =~ ^(failed|pending-install|pending-rollback|uninstalling)$ ]]; then
+        warn "The last $name release failed; reinstalling it, so the panel is offline for a few seconds"
+        output_redirect kubectl "${kc[@]}" patch helmchart "$name" -n kube-system --type merge \
+            -p '{"spec":{"failurePolicy":"reinstall"}}' || return 1
+        reinstalling=1
+    elif [ "$new_generation" = "$old_generation" ]; then
         if [ "$last_failed" = "True" ]; then
-            retry_helm_chart "$name" || return 1
+            output_redirect kubectl "${kc[@]}" delete job "helm-install-$name" -n kube-system || return 1
         else
             old_uid=""
         fi
@@ -472,7 +473,17 @@ install_helm_chart() {
             -o jsonpath='{.metadata.uid}{"|"}{.status.conditions[?(@.type=="Complete")].status}{"|"}{.status.conditions[?(@.type=="Failed")].status}{"\n"}' 2>/dev/null)
         if [ -n "$uid" ] && [ "$uid" != "$old_uid" ]; then
             if [ "$complete" = "True" ]; then
-                return 0
+                if [ -z "$reinstalling" ]; then
+                    return 0
+                fi
+                # Left on reinstall, the next failed upgrade would uninstall Traefik.
+                reinstalling=""
+                old_uid="$uid"
+                if ! output_redirect kubectl "${kc[@]}" apply --server-side --force-conflicts --field-manager=5stack-panel -f "$manifest"; then
+                    err "could not put failurePolicy abort back on HelmChart $name"
+                    return 1
+                fi
+                continue
             fi
             if [ "$failed" = "True" ]; then
                 err "helm-controller could not apply $name:"

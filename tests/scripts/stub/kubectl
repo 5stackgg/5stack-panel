@@ -36,7 +36,10 @@ case "$args" in
             fi
         fi
         ;;
-    *" apply --server-side "*) if [ -n "$file" ]; then cat "$file" >>"$WORK_DIR/server-side-applied"; fi ;;
+    *" apply --server-side "*)
+        if [ -n "$file" ]; then cat "$file" >>"$WORK_DIR/server-side-applied"; fi
+        if [ -f "$WORK_DIR/job-retried" ]; then touch "$WORK_DIR/job-reapplied"; fi
+        ;;
     *" apply -f - "*) cat >"$WORK_DIR/applied" ;;
     *" get service traefik "*'{.spec.type}'*)
         if [ -f "$WORK_DIR/traefik-service-error" ]; then
@@ -49,7 +52,16 @@ case "$args" in
     *" get pods -l app.kubernetes.io/name=traefik "*) if [ -f "$WORK_DIR/traefik-node" ]; then cat "$WORK_DIR/traefik-node"; fi ;;
     *" wait pod/traefik-pull "*) [ ! -f "$WORK_DIR/pull-fails" ] || exit 1 ;;
     *" get service traefik "*) if [ -f "$WORK_DIR/traefik-address" ]; then cat "$WORK_DIR/traefik-address"; fi ;;
-    *" get helmchart "*) echo 1 ;;
+    *" get helmchart "*)
+        if [ -f "$WORK_DIR/helmchart-generations" ]; then
+            head -n 1 "$WORK_DIR/helmchart-generations"
+            if [ "$(wc -l <"$WORK_DIR/helmchart-generations")" -gt 1 ]; then
+                sed -i.bak 1d "$WORK_DIR/helmchart-generations"
+            fi
+        else
+            echo 1
+        fi
+        ;;
     *" get gateway traefik-gateway "*) [ -f "$WORK_DIR/shared-gateway" ] || exit 1 ;;
     *" get ingress "*)
         ingress="$(printf '%s' "$args" | sed -n 's/.* get ingress \([^ ]*\).*/\1/p')"
@@ -77,6 +89,8 @@ case "$args" in
                     if [ "$(wc -l <"$WORK_DIR/job-states")" -gt 1 ]; then
                         sed -i.bak 1d "$WORK_DIR/job-states"
                     fi
+                elif [ -f "$WORK_DIR/job-reapplied" ]; then
+                    echo "uid-3|True|"
                 elif [ -f "$WORK_DIR/job-retried" ]; then
                     echo "uid-2|True|"
                 elif [ -f "$WORK_DIR/job-failed" ]; then

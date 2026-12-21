@@ -113,6 +113,23 @@ test_a_failed_job_on_a_deployed_release_is_just_run_again() {
     assert_eq "$(calls)" "--kubeconfig=/dev/null delete job helm-install-gateway -n kube-system"
 }
 
+# A k3s upgrade re-runs every HelmChart on its new helm image. One that fails
+# there leaves its release failed under a Job marked Complete.
+test_a_release_left_failed_under_a_complete_job_is_reinstalled_with_the_change() {
+    printf '%s\n' 1 2 >"$WORK_DIR/helmchart-generations"
+    printf '%s\n' "1 deployed" "2 failed" >"$WORK_DIR/releases-gateway"
+    printf '%s\n' "uid-2|True|" "uid-3|True|" >"$WORK_DIR/job-states"
+    run_install_chart
+    assert_contains "$(calls)" "patch helmchart gateway -n kube-system --type merge -p {\"spec\":{\"failurePolicy\":\"reinstall\"}}"
+}
+
+test_a_reinstall_puts_failure_policy_abort_back() {
+    touch "$WORK_DIR/job-failed"
+    printf '%s\n' "9 deployed" "10 failed" >"$WORK_DIR/releases-gateway"
+    run_install_chart
+    assert_eq "$(grep -oE '(apply --server-side|patch helmchart)' "$WORK_DIR/calls" | tr '\n' ' ')" "apply --server-side patch helmchart apply --server-side "
+}
+
 test_a_failed_install_shows_helms_error_from_before_its_pod_went() {
     printf '%s\n' "uid-1||" "uid-1||True" >"$WORK_DIR/job-states"
     echo 'Error: INSTALLATION FAILED: Unable to continue with install: CustomResourceDefinition "httproutes.gateway.networking.k8s.io" exists' >"$WORK_DIR/pod-logs"

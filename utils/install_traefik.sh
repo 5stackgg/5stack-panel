@@ -478,7 +478,7 @@ install_helm_chart() {
     fi
 
     echo "Waiting for helm-controller to apply $name..."
-    deadline=$((SECONDS + 600))
+    deadline=$((SECONDS + ${HELM_INSTALL_TIMEOUT:-600}))
     while true; do
         IFS='|' read -r uid complete failed < <(kubectl "${kc[@]}" get job "helm-install-$name" -n kube-system \
             -o jsonpath='{.metadata.uid}{"|"}{.status.conditions[?(@.type=="Complete")].status}{"|"}{.status.conditions[?(@.type=="Failed")].status}{"\n"}' 2>/dev/null)
@@ -489,6 +489,7 @@ install_helm_chart() {
                 fi
                 policy=abort
                 old_uid="$uid"
+                helm_error=""
                 helm_chart_manifest "$name" "$chart" "$values" "$policy" >"$manifest"
                 if ! output_redirect kubectl "${kc[@]}" apply --server-side --force-conflicts --field-manager=5stack-panel -f "$manifest"; then
                     err "could not put failurePolicy abort back on HelmChart $name"
@@ -510,6 +511,7 @@ install_helm_chart() {
         if [ "$SECONDS" -ge "$deadline" ]; then
             err "helm-controller did not apply $name in time:"
             show_helm_error "$name" "$helm_error"
+            err "Run ./update.sh again to retry it"
             break
         fi
         sleep 3
@@ -525,7 +527,7 @@ install_helm_chart() {
 }
 
 show_helm_error() {
-    local pod reason
+    local pod phase reason
     local -a kc=()
     [ -n "${KUBECONFIG:-}" ] && kc=(--kubeconfig="$KUBECONFIG")
 
@@ -536,13 +538,14 @@ show_helm_error() {
     if kubectl "${kc[@]}" logs "job/helm-install-$1" -n kube-system --tail=30 --pod-running-timeout=5s >&2 2>/dev/null; then
         return
     fi
-    read -r pod reason < <(kubectl "${kc[@]}" get pods -n kube-system -l "batch.kubernetes.io/job-name=helm-install-$1" \
-        -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[0].state.waiting.reason}{"\n"}{end}' 2>/dev/null | tail -n 1)
+    read -r pod phase reason < <(kubectl "${kc[@]}" get pods -n kube-system -l "batch.kubernetes.io/job-name=helm-install-$1" \
+        --sort-by=.metadata.creationTimestamp \
+        -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.phase}{" "}{.status.containerStatuses[0].state.waiting.reason}{"\n"}{end}' 2>/dev/null | tail -n 1)
     if [ -z "$pod" ]; then
         err "helm-install-$1 left no logs: its pod is already gone"
         return
     fi
-    err "helm-install-$1 never ran helm: its pod $pod is ${reason:-not running}"
+    err "helm-install-$1 left no logs: its pod $pod is ${reason:-$phase}"
     kubectl "${kc[@]}" get events -n kube-system --field-selector "involvedObject.name=$pod" \
         -o custom-columns=REASON:.reason,MESSAGE:.message --no-headers >&2 2>/dev/null
 }

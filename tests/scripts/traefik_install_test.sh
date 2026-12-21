@@ -145,6 +145,27 @@ test_a_failed_reinstall_puts_abort_back() {
     assert_eq "$(applied_policies)" "reinstall abort "
 }
 
+test_a_reinstall_past_the_deadline_puts_abort_back() {
+    echo "1 failed" >"$WORK_DIR/releases-gateway"
+    echo "uid-2||" >"$WORK_DIR/job-states"
+    if HELM_INSTALL_TIMEOUT=0 install_chart; then
+        fail "install_helm_chart succeeded past its deadline"
+    fi
+    assert_eq "$(applied_policies)" "reinstall abort "
+    assert_contains "$(cat "$WORK_DIR/output")" "Run ./update.sh again"
+}
+
+test_the_reinstalls_error_isnt_shown_for_the_abort_after_it() {
+    echo "1 failed" >"$WORK_DIR/releases-gateway"
+    printf '%s\n' "uid-2||" "uid-2|True|" "uid-3||True" >"$WORK_DIR/job-states"
+    echo "Error: the reinstall's first try" >"$WORK_DIR/pod-logs-uid-2"
+    if install_chart; then
+        fail "install_helm_chart succeeded for a failed Job"
+    fi
+    assert_not_contains "$(cat "$WORK_DIR/output")" "the reinstall's first try"
+    assert_contains "$(cat "$WORK_DIR/output")" "already gone"
+}
+
 test_reinstalling_gateway_crds_leaves_the_panel_up() {
     echo "1 failed" >"$WORK_DIR/releases-gateway-crds"
     printf '%s\n' "uid-2|True|" "uid-3|True|" >"$WORK_DIR/job-states"
@@ -155,7 +176,7 @@ test_reinstalling_gateway_crds_leaves_the_panel_up() {
 
 test_a_pod_that_never_ran_helm_says_why() {
     echo "uid-2||True" >"$WORK_DIR/job-states"
-    echo "helm-install-gateway-x7k2p ContainerCreating" >"$WORK_DIR/job-pod"
+    echo "helm-install-gateway-x7k2p Pending ContainerCreating" >"$WORK_DIR/job-pod"
     echo 'FailedMount   MountVolume.SetUp failed for volume "content"' >"$WORK_DIR/job-pod-events"
     if install_chart; then
         fail "install_helm_chart succeeded for a failed Job"
@@ -163,6 +184,15 @@ test_a_pod_that_never_ran_helm_says_why() {
     assert_contains "$(cat "$WORK_DIR/output")" "its pod helm-install-gateway-x7k2p is ContainerCreating"
     assert_contains "$(cat "$WORK_DIR/output")" "MountVolume.SetUp failed"
     assert_not_contains "$(cat "$WORK_DIR/output")" "already gone"
+}
+
+test_a_running_pod_without_logs_says_it_is_running() {
+    echo "uid-2||True" >"$WORK_DIR/job-states"
+    echo "helm-install-gateway-x7k2p Running" >"$WORK_DIR/job-pod"
+    if install_chart; then
+        fail "install_helm_chart succeeded for a failed Job"
+    fi
+    assert_contains "$(cat "$WORK_DIR/output")" "its pod helm-install-gateway-x7k2p is Running"
 }
 
 test_a_failed_install_shows_helms_error_from_before_its_pod_went() {

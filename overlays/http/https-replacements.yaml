@@ -53,6 +53,11 @@ replacements:
         fieldPaths:
           - spec.hostnames.0
       - select:
+          kind: HTTPRoute
+          name: inventory
+        fieldPaths:
+          - spec.hostnames.0
+      - select:
           kind: Gateway
           name: 5stack
         fieldPaths:

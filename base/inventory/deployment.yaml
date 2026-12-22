@@ -1,0 +1,108 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory
+  namespace: 5stack
+  labels:
+    app: inventory
+spec:
+  # Off until an administrator turns the inventory on. The api scales it, and
+  # puts it back after an update applied this.
+  replicas: 0
+  # Never two at once: both would write the same files.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: inventory
+  template:
+    metadata:
+      labels:
+        app: inventory
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Its files are on one node. update.sh gives the label to the api's node
+      # when no node has it.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: 5stack-inventory
+                    operator: In
+                    values:
+                      - "true"
+      # containerd's default profile refuses every signal inside the container,
+      # so it could neither see nor stop its own model extraction.
+      securityContext:
+        appArmorProfile:
+          type: Unconfined
+      volumes:
+        - name: cs2-models
+          hostPath:
+            path: /opt/5stack/models/cs2-model-extract
+            type: DirectoryOrCreate
+        - name: cs2-game
+          hostPath:
+            path: /opt/5stack/serverfiles
+            type: DirectoryOrCreate
+      containers:
+        - name: inventory
+          image: ghcr.io/5stackgg/inventory:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: timescaledb-secrets
+                  key: POSTGRES_CONNECTION_STRING
+            - name: WEB_DOMAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: api-config
+                  key: WEB_DOMAIN
+            - name: API_DOMAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: api-config
+                  key: API_DOMAIN
+            - name: INVSIM_URL
+              value: https://$(API_DOMAIN)/inventory
+            - name: FIVESTACK_AUTH_URL
+              value: http://api:5585/plugins/authorize?feature=inventory
+            - name: CS2_DIR
+              value: /cs2-game
+            - name: EXTRACT_WORK_DIR
+              value: /cs2-models/.work
+          volumeMounts:
+            - name: cs2-models
+              mountPath: /cs2-models
+            - name: cs2-game
+              mountPath: /cs2-game
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+            periodSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+            periodSeconds: 15
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi

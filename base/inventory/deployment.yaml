@@ -59,8 +59,8 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: timescaledb-secrets
-                  key: POSTGRES_CONNECTION_STRING
+                  name: inventory-database
+                  key: DATABASE_URL
             - name: WEB_DOMAIN
               valueFrom:
                 configMapKeyRef:

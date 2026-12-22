@@ -78,8 +78,20 @@ test_it_asks_the_api_who_someone_is_for_its_own_feature() {
     check '
 variables = {variable["name"]: variable for variable in container["env"]}
 assert variables["FIVESTACK_AUTH_URL"]["value"] == "http://api:5585/plugins/authorize?feature=inventory", variables
-assert variables["DATABASE_URL"]["valueFrom"]["secretKeyRef"] == {"name": "timescaledb-secrets", "key": "POSTGRES_CONNECTION_STRING"}, variables
+assert variables["DATABASE_URL"]["valueFrom"]["secretKeyRef"] == {"name": "inventory-database", "key": "DATABASE_URL"}, variables
+assert "timescaledb-secrets" not in json.dumps(deployment), "the inventory gets the main database user"
 assert pod["automountServiceAccountToken"] is False, pod
+'
+}
+
+# Listing data here would put it back over the api's on every update.
+test_the_api_alone_fills_in_its_database_address() {
+    check '
+secret = one("Secret", "inventory-database")
+assert not secret.get("data") and not secret.get("stringData"), secret
+rules = one("Role", "server-creator-role")["rules"]
+[verbs] = [r["verbs"] for r in rules if "inventory-database" in r.get("resourceNames", [])]
+assert "patch" in verbs and "create" not in verbs, verbs
 '
 }
 

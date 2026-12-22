@@ -3,5 +3,6 @@ kind: Kustomization
 
 resources:
   - deployment.yaml
+  - database-secret.yaml
   - service.yaml
   - httproute.yaml

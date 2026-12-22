@@ -124,12 +124,6 @@ if [ -z "$(kubectl --kubeconfig=$KUBECONFIG get nodes -l 5stack-transcribe=true 
     kubectl --kubeconfig=$KUBECONFIG label node $(kubectl --kubeconfig=$KUBECONFIG get nodes -l 5stack-api=true -o jsonpath='{.items[0].metadata.name}') 5stack-transcribe=true --overwrite
 fi
 
-# The inventory's files are on the node with this label, so one that has it
-# keeps it.
-if [ -z "$(kubectl --kubeconfig=$KUBECONFIG get nodes -l 5stack-inventory=true -o name)" ]; then
-    kubectl --kubeconfig=$KUBECONFIG label node $(kubectl --kubeconfig=$KUBECONFIG get nodes -l 5stack-api=true -o jsonpath='{.items[0].metadata.name}') 5stack-inventory=true --overwrite
-fi
-
 apply_overlay "$OVERLAY" || die "failed to apply $OVERLAY"
 ok "overlay applied"
 

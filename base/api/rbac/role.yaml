@@ -24,16 +24,6 @@ rules:
       - list
       - watch
       - delete
-  # The Inventory plugin's Services, to hand its address to the built-in one.
-  - apiGroups:
-      - ''
-    resources:
-      - services
-    resourceNames:
-      - inventory-frontend
-      - inventory-backend
-    verbs:
-      - patch
   - apiGroups:
       - ''
     resources:

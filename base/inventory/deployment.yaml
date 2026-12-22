@@ -22,8 +22,8 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
-      # Its files are on one node. update.sh gives the label to the api's node
-      # when no node has it.
+      # Its files are on one node. The api labels its own node when it turns the
+      # inventory on and no node has the label.
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -79,6 +79,10 @@ spec:
               value: /cs2-game
             - name: EXTRACT_WORK_DIR
               value: /cs2-models/.work
+            # An extraction takes 14 GB and hours, so only an administrator
+            # starts one.
+            - name: INVENTORY_AUTO_EXTRACT
+              value: "0"
           volumeMounts:
             - name: cs2-models
               mountPath: /cs2-models

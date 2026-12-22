@@ -51,19 +51,26 @@ assert deployment["selector"]["matchLabels"] == {"app": "inventory"}, deployment
 '
 }
 
-test_the_api_may_turn_it_on_and_change_only_the_plugins_services() {
+test_the_api_may_turn_it_on_and_label_its_node_but_change_no_service() {
     check '
 api = one("Deployment", "api")["spec"]["template"]["spec"]
-deployments, services = set(), []
-for binding in (i for i in items if i["kind"] == "RoleBinding"):
+allowed = {"deployments": set(), "nodes": set(), "services": set()}
+for binding in (i for i in items if i["kind"] in ("RoleBinding", "ClusterRoleBinding")):
     if {"kind": "ServiceAccount", "name": api["serviceAccountName"]}.items() <= binding["subjects"][0].items():
         for rule in one(binding["roleRef"]["kind"], binding["roleRef"]["name"])["rules"]:
-            if "deployments" in rule["resources"] and "resourceNames" not in rule:
-                deployments.update(rule["verbs"])
-            if "services" in rule["resources"] and {"patch", "update"} & set(rule["verbs"]):
-                services.append((rule.get("resourceNames"), rule["verbs"]))
-assert {"get", "watch", "patch"} <= deployments, deployments
-assert services == [(["inventory-frontend", "inventory-backend"], ["patch"])], services
+            for resource in set(rule.get("resources", [])) & set(allowed):
+                if resource == "services" or "resourceNames" not in rule:
+                    allowed[resource].update(rule["verbs"])
+assert {"get", "watch", "patch"} <= allowed["deployments"], allowed
+assert {"list", "patch"} <= allowed["nodes"], allowed
+assert not {"patch", "update"} & allowed["services"], allowed
+'
+}
+
+test_turning_it_on_never_starts_an_extraction() {
+    check '
+[auto] = [variable for variable in container["env"] if variable["name"] == "INVENTORY_AUTO_EXTRACT"]
+assert auto["value"] == "0", auto
 '
 }
 
@@ -76,39 +83,12 @@ assert pod["automountServiceAccountToken"] is False, pod
 '
 }
 
-# labels LABELLED runs update.sh's own lines for it. LABELLED is the node that already has it.
-labels() {
-    local block
-    block="$(awk '/get nodes -l 5stack-inventory=true/ { on = 1 } on { print } on && /^fi$/ { exit }' "$TEST_ROOT/update.sh")"
-    [ -n "$block" ] || fail "update.sh never looks for the label"
-    mkdir -p "$WORK_DIR/bin"
-    cat >"$WORK_DIR/bin/kubectl" <<'EOF'
-#!/bin/bash
-case "$*" in
-    *"get nodes -l 5stack-inventory=true"*) [ -z "$LABELLED" ] || echo "node/$LABELLED" ;;
-    *"get nodes -l 5stack-api=true"*) echo panel ;;
-    *"label node"*) echo "$*" >>"$WORK_DIR/labelled" ;;
-esac
-EOF
-    chmod +x "$WORK_DIR/bin/kubectl"
-    PATH="$WORK_DIR/bin:$PATH" LABELLED="$1" KUBECONFIG=/dev/null bash -c "$block" || fail "the lines failed"
-}
-
-test_an_update_labels_the_apis_node_when_no_node_has_it() {
-    labels ""
-    assert_eq "$(cat "$WORK_DIR/labelled")" "--kubeconfig=/dev/null label node panel 5stack-inventory=true --overwrite"
-}
-
-test_an_update_leaves_a_label_that_is_there() {
-    labels games
-    [ ! -f "$WORK_DIR/labelled" ] || fail "it was labelled again: $(cat "$WORK_DIR/labelled")"
-}
-
-test_a_new_install_labels_its_first_node() {
+# plugin.sh takes a node that has this label without asking, so only the api
+# gives it, once the inventory is turned on.
+test_no_script_labels_a_node_for_it() {
     local script
-    for script in install.sh dev.sh; do
-        grep -E '^kubectl label node .* 5stack-api=true .*5stack-inventory=true' "$TEST_ROOT/$script" >/dev/null ||
-            fail "$script does not label its first node for it"
+    for script in install.sh update.sh dev.sh; do
+        ! grep -n '5stack-inventory' "$TEST_ROOT/$script" || fail "$script labels a node for it"
     done
     check '
 [term] = pod["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]

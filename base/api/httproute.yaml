@@ -111,6 +111,9 @@ spec:
             type: PathPrefix
             value: /studios
         - path:
+            type: PathPrefix
+            value: /cases
+        - path:
             type: Exact
             value: /5stack/knock
       filters:

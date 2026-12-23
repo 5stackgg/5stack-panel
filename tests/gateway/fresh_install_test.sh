@@ -109,7 +109,7 @@ test_paths_outside_the_allowlist_are_404() {
     local path
     for path in / /nope /matchesx /me/x /system/healthz/x /system/logs /v3 /ws /auth/steam /mediamtx /5stack /5stack/knock/x \
         /v1/graphqlx /v1/metadata /v1/query /v1/version /v1alpha1/config /v2/query /console \
-        /studio-pod/x/outputs /studio-pod/x/status /studiosx; do
+        /studio-pod/x/outputs /studio-pod/x/status /studiosx /inventoryx; do
         call https "$API" "$path"
         expect_code 404
     done
@@ -120,6 +120,17 @@ test_hasura_healthz_is_rewritten() {
     expect_code 200
     expect_json .backend hasura
     expect_json .path /healthz
+}
+
+# The stub names a backend by its port, and web's is the inventory's too.
+test_the_inventory_answers_under_its_path_on_the_api_host() {
+    call https "$API" '/inventory/api/catalog?team=ct'
+    expect_code 200
+    expect_json .backend web
+    expect_json .path '/api/catalog?team=ct'
+    call https "$API" /inventory
+    expect_json .path /
+    expect_header Strict-Transport-Security "max-age=31536000"
 }
 
 test_what_web_does_not_serve_sends_the_transport_headers() {
@@ -696,6 +707,7 @@ for name in \
     test_api_allowlist_paths_reach_their_backends \
     test_paths_outside_the_allowlist_are_404 \
     test_hasura_healthz_is_rewritten \
+    test_the_inventory_answers_under_its_path_on_the_api_host \
     test_what_web_does_not_serve_sends_the_transport_headers \
     test_web_host_sends_its_api_paths_to_the_api \
     test_demos_reach_rustfs_with_host_and_path_as_signed \

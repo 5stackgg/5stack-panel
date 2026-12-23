@@ -38,7 +38,7 @@ rules:
     verbs:
       - get
       - list
-  # Only the plugin databases' and TeamSpeak servers' passwords: never create,
+  # Only the plugin databases', TeamSpeak servers' and inventory's passwords: never create,
   # which could mint a service account token.
   - apiGroups:
       - ''
@@ -47,6 +47,7 @@ rules:
     resourceNames:
       - plugin-databases
       - teamspeak-servers
+      - inventory-database
     verbs:
       - get
       - patch

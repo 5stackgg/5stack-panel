@@ -74,6 +74,19 @@ assert auto["value"] == "0", auto
 '
 }
 
+# The figures are the extraction's own: SCENE_MAP_MAX_MB and DECOMPILE_WORKER_MB.
+test_a_whole_extraction_fits_in_its_memory_limit() {
+    check '
+limit = container["resources"]["limits"]
+assert set(limit) == {"memory"} and limit["memory"].endswith("Gi"), limit
+room = int(limit["memory"][:-2]) * 1024 - 2048
+[jobs] = [int(variable["value"]) for variable in container["env"] if variable["name"] == "INVENTORY_EXTRACT_MAX_JOBS"]
+assert 7680 <= room, "the largest step does not fit"
+assert jobs * 3300 <= room, "%d workers do not fit" % jobs
+assert container["resources"]["requests"]["memory"] == "256Mi", "a node must hold the limit before it starts"
+'
+}
+
 # AppArmor stays off: containerd's profile refuses the signals an extraction is
 # watched and stopped with.
 test_it_has_only_the_rights_it_needs() {

@@ -96,6 +96,9 @@ spec:
             # starts one.
             - name: INVENTORY_AUTO_EXTRACT
               value: "0"
+            # What fits in the memory limit below.
+            - name: INVENTORY_EXTRACT_MAX_JOBS
+              value: "3"
           volumeMounts:
             - name: cs2-models
               mountPath: /cs2-models
@@ -123,3 +126,7 @@ spec:
             requests:
               cpu: 100m
               memory: 256Mi
+            # An extraction's largest single step is stopped at 7.5 GB, and each
+            # worker takes up to 3.3 GB. The rest is for the server itself.
+            limits:
+              memory: 12Gi

@@ -74,6 +74,28 @@ wait_for_webhook() {
     done
 }
 
+# The api turns the inventory on and off by its replicas. Applying the 0 it has
+# in base would stop it, and a model extraction of hours with it, so the count
+# it has now goes into the rendered file. A new install has none and keeps the 0.
+# Uses apply_overlay's kc.
+keep_inventory_replicas() {
+    local rendered="$1"
+    local replicas kept
+
+    grep -q '^  name: inventory$' "$rendered" || return 0
+    replicas="$(kubectl "${kc[@]}" -n 5stack get deployment inventory --ignore-not-found -o 'jsonpath={.spec.replicas}')" || return 1
+    [[ "$replicas" =~ ^[0-9]+$ ]] || return 0
+
+    kept="$(awk -v replicas="$replicas" '
+        /^---$/ { deployment = 0; inventory = 0 }
+        /^kind: Deployment$/ { deployment = 1 }
+        /^  name: inventory$/ { inventory = 1 }
+        deployment && inventory && /^  replicas: / { print "  replicas: " replicas; next }
+        { print }
+    ' "$rendered")" || return 1
+    printf '%s\n' "$kept" >"$rendered"
+}
+
 # Render a kustomize overlay and apply it, loudly.
 #
 # The old form -- `./kustomize build overlay | kubectl apply -f -` -- discarded
@@ -133,7 +155,8 @@ apply_overlay() {
     fi
 
     for ((attempt = 1; attempt <= attempts; attempt++)); do
-        if output="$(kubectl "${kc[@]}" apply -f "$rendered" 2>&1)"; then
+        if output="$(keep_inventory_replicas "$rendered" 2>&1)" \
+            && output="$(kubectl "${kc[@]}" apply -f "$rendered" 2>&1)"; then
             if [ "$DEBUG" = true ]; then
                 echo "$output"
             fi

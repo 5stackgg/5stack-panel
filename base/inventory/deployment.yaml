@@ -7,7 +7,7 @@ metadata:
     app: inventory
 spec:
   # Off until an administrator turns the inventory on. The api scales it, and
-  # puts it back after an update applied this.
+  # apply_overlay keeps the count it finds.
   replicas: 0
   # Never two at once: both would write the same files.
   strategy:
@@ -33,8 +33,8 @@ spec:
                     operator: In
                     values:
                       - "true"
-      # containerd's default profile refuses every signal inside the container,
-      # so it could neither see nor stop its own model extraction.
+      # containerd's default AppArmor profile refuses every signal inside the
+      # container, so it could neither see nor stop its own model extraction.
       securityContext:
         appArmorProfile:
           type: Unconfined
@@ -51,6 +51,19 @@ spec:
         - name: inventory
           image: ghcr.io/5stackgg/inventory:latest
           imagePullPolicy: Always
+          # The added three are for a models folder whose files belong to someone
+          # else: an extraction copied here by hand keeps its owner.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+            seccompProfile:
+              type: RuntimeDefault
           ports:
             - name: http
               containerPort: 3000

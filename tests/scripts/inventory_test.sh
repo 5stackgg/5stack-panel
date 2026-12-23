@@ -74,6 +74,67 @@ assert auto["value"] == "0", auto
 '
 }
 
+# AppArmor stays off: containerd's profile refuses the signals an extraction is
+# watched and stopped with.
+test_it_has_only_the_rights_it_needs() {
+    check '
+assert container["securityContext"] == {
+    "allowPrivilegeEscalation": False,
+    "capabilities": {"drop": ["ALL"], "add": ["CHOWN", "DAC_OVERRIDE", "FOWNER"]},
+    "seccompProfile": {"type": "RuntimeDefault"},
+}, container["securityContext"]
+assert pod["securityContext"] == {"appArmorProfile": {"type": "Unconfined"}}, pod["securityContext"]
+assert not {"hostNetwork", "hostPID", "hostIPC"} & set(pod), pod
+[game] = [mount for mount in container["volumeMounts"] if mount["name"] == "cs2-game"]
+assert game["readOnly"] is True, game
+'
+}
+
+# apply_with LIVE: what apply_overlay applies of base when the cluster answers
+# LIVE for the inventory's replicas, as "name replicas" lines.
+apply_with() {
+    kubectl kustomize "$TEST_ROOT/base" >"$WORK_DIR/base.yaml" || fail "kubectl kustomize base failed"
+    mkdir -p "$WORK_DIR/panel/base" "$WORK_DIR/bin"
+    printf '#!/bin/sh\ncat "%s"\n' "$WORK_DIR/base.yaml" >"$WORK_DIR/panel/kustomize"
+    cat >"$WORK_DIR/bin/kubectl" <<EOF
+#!/bin/sh
+case "\$*" in
+    *"get deployment inventory --ignore-not-found"*) $1 ;;
+    "apply -f "*) cp "\$3" "$WORK_DIR/applied.yaml" ;;
+esac
+EOF
+    chmod +x "$WORK_DIR/panel/kustomize" "$WORK_DIR/bin/kubectl"
+    (
+        export PATH="$WORK_DIR/bin:$PATH" PANEL_DIR="$WORK_DIR/panel" KUBECONFIG=""
+        # shellcheck source=utils/colors.sh
+        source "$TEST_ROOT/utils/colors.sh"
+        # shellcheck source=utils/apply_overlay.sh
+        source "$TEST_ROOT/utils/apply_overlay.sh"
+        apply_overlay base 1 0
+    ) >"$WORK_DIR/output" 2>&1
+}
+
+test_an_update_leaves_a_running_inventory_running() {
+    apply_with 'printf 1' || fail "apply_overlay failed: $(cat "$WORK_DIR/output")"
+    assert_eq "$(diff "$WORK_DIR/base.yaml" "$WORK_DIR/applied.yaml" | grep '^[<>]')" "<   replicas: 0
+>   replicas: 1"
+    assert_contains "$(grep -A 12 '^  name: inventory$' "$WORK_DIR/applied.yaml")" "replicas: 1"
+}
+
+test_a_new_install_and_one_that_is_off_start_none() {
+    local live
+    for live in ':' 'printf 0'; do
+        apply_with "$live" || fail "apply_overlay failed: $(cat "$WORK_DIR/output")"
+        cmp "$WORK_DIR/base.yaml" "$WORK_DIR/applied.yaml" || fail "the base was changed"
+    done
+}
+
+test_nothing_is_applied_when_the_cluster_does_not_say_if_it_runs() {
+    apply_with 'echo "Forbidden" >&2; exit 1' && fail "apply_overlay carried on"
+    [ ! -e "$WORK_DIR/applied.yaml" ] || fail "it was applied"
+    assert_contains "$(cat "$WORK_DIR/output")" "Forbidden"
+}
+
 test_it_asks_the_api_who_someone_is_for_its_own_feature() {
     check '
 variables = {variable["name"]: variable for variable in container["env"]}

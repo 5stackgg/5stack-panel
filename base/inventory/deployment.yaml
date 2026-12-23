@@ -1,0 +1,132 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory
+  namespace: 5stack
+  labels:
+    app: inventory
+spec:
+  # Off until an administrator turns the inventory on. The api scales it, and
+  # apply_overlay keeps the count it finds.
+  replicas: 0
+  # Never two at once: both would write the same files.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: inventory
+  template:
+    metadata:
+      labels:
+        app: inventory
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Its files are on one node. The api labels its own node when it turns the
+      # inventory on and no node has the label.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: 5stack-inventory
+                    operator: In
+                    values:
+                      - "true"
+      # containerd's default AppArmor profile refuses every signal inside the
+      # container, so it could neither see nor stop its own model extraction.
+      securityContext:
+        appArmorProfile:
+          type: Unconfined
+      volumes:
+        - name: cs2-models
+          hostPath:
+            path: /opt/5stack/models/cs2-model-extract
+            type: DirectoryOrCreate
+        - name: cs2-game
+          hostPath:
+            path: /opt/5stack/serverfiles
+            type: DirectoryOrCreate
+      containers:
+        - name: inventory
+          image: ghcr.io/5stackgg/inventory:latest
+          imagePullPolicy: Always
+          # The added three are for a models folder whose files belong to someone
+          # else: an extraction copied here by hand keeps its owner.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+            seccompProfile:
+              type: RuntimeDefault
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: inventory-database
+                  key: DATABASE_URL
+            - name: WEB_DOMAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: api-config
+                  key: WEB_DOMAIN
+            - name: API_DOMAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: api-config
+                  key: API_DOMAIN
+            - name: INVSIM_URL
+              value: https://$(API_DOMAIN)/inventory
+            - name: FIVESTACK_AUTH_URL
+              value: http://api:5585/plugins/authorize?feature=inventory
+            - name: CS2_DIR
+              value: /cs2-game
+            - name: EXTRACT_WORK_DIR
+              value: /cs2-models/.work
+            # An extraction takes 14 GB and hours, so only an administrator
+            # starts one.
+            - name: INVENTORY_AUTO_EXTRACT
+              value: "0"
+            # What fits in the memory limit below.
+            - name: INVENTORY_EXTRACT_MAX_JOBS
+              value: "3"
+          volumeMounts:
+            - name: cs2-models
+              mountPath: /cs2-models
+            - name: cs2-game
+              mountPath: /cs2-game
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+            periodSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+            periodSeconds: 15
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            # An extraction's largest single step is stopped at 7.5 GB, and each
+            # worker takes up to 3.3 GB. The rest is for the server itself.
+            limits:
+              memory: 12Gi

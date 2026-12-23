@@ -6,6 +6,7 @@ resources:
   - api
   - demo-parser
   - transcribe
+  - inventory
   - game-server-node-connector
   - hasura
   - rustfs

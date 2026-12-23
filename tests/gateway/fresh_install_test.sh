@@ -105,6 +105,17 @@ test_api_allowlist_paths_reach_their_backends() {
     done
 }
 
+# What the web app asks the api for, as its scripts/gateway-paths.mjs --list
+# prints it. A new path needs its route in base/*/httproute.yaml first.
+test_every_api_path_the_web_app_calls_has_a_route() {
+    local path missing=()
+    while IFS= read -r path; do
+        call https "$API" "$path"
+        [ "$CODE" = 200 ] || missing+=("$path ($CODE)")
+    done <"$HERE/web_api_paths.txt"
+    [ "${#missing[@]}" = 0 ] || fail "no route for: ${missing[*]}"
+}
+
 test_paths_outside_the_allowlist_are_404() {
     local path
     for path in / /nope /matchesx /me/x /system/healthz/x /system/logs /v3 /ws /auth/steam /mediamtx /5stack /5stack/knock/x \
@@ -705,6 +716,7 @@ done
 start_long_requests
 for name in \
     test_api_allowlist_paths_reach_their_backends \
+    test_every_api_path_the_web_app_calls_has_a_route \
     test_paths_outside_the_allowlist_are_404 \
     test_hasura_healthz_is_rewritten \
     test_the_inventory_answers_under_its_path_on_the_api_host \

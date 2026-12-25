@@ -116,6 +116,10 @@ spec:
         - path:
             type: Exact
             value: /5stack/knock
+        # The 5Stack queue on another panel's Play page.
+        - path:
+            type: PathPrefix
+            value: /network/play
       filters:
         - type: ExtensionRef
           extensionRef:
@@ -180,6 +184,10 @@ spec:
         - path:
             type: Exact
             value: /quick-connect
+        # How 5Stack checks that this address belongs to this panel.
+        - path:
+            type: Exact
+            value: /.well-known/5stack-network
       filters:
         - type: ExtensionRef
           extensionRef:

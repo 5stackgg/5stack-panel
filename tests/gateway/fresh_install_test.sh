@@ -94,7 +94,7 @@ test_api_allowlist_paths_reach_their_backends() {
         /game-server-node/script:api /game-server-node/ping/1:api /game-server-node/offline-tool/1:api /avatars/1.png:api /trophies/x:api \
         /branding/logo:api /news/1:api /utility/x:api /custom-pages/x:api /plugins/authorize/x:api \
         /huds/x.zip:api /events/media/1:api /snapshots/1:api /steam-match-history/upload:api /clip-views/1:api \
-        /voice/1:api /notifications/1:api /recaps/1:api /chat/1:api /support-tickets/1:api /discord-activity/token:api /sanctions/server/1:api /file-manager/upload:api /mediamtx/stats:api /studios/x/crew/me/status:api /cases/state:api \
+        /voice/1:api /notifications/1:api /recaps/1:api /chat/1:api /support-tickets/1:api /discord-activity/token:api /network/play/session:api /sanctions/server/1:api /file-manager/upload:api /mediamtx/stats:api /studios/x/crew/me/status:api /cases/state:api \
         /5stack/knock:api /v1/graphql:hasura; do
         path="${entry%:*}"
         backend="${entry##*:}"
@@ -105,11 +105,22 @@ test_api_allowlist_paths_reach_their_backends() {
     done
 }
 
+# What the web app asks the api for, as its scripts/gateway-paths.mjs --list
+# prints it. A new path needs its route in base/*/httproute.yaml first.
+test_every_api_path_the_web_app_calls_has_a_route() {
+    local path missing=()
+    while IFS= read -r path; do
+        call https "$API" "$path"
+        [ "$CODE" = 200 ] || missing+=("$path ($CODE)")
+    done <"$HERE/web_api_paths.txt"
+    [ "${#missing[@]}" = 0 ] || fail "no route for: ${missing[*]}"
+}
+
 test_paths_outside_the_allowlist_are_404() {
     local path
     for path in / /nope /matchesx /me/x /system/healthz/x /system/logs /v3 /ws /auth/steam /mediamtx /5stack /5stack/knock/x \
         /v1/graphqlx /v1/metadata /v1/query /v1/version /v1alpha1/config /v2/query /console \
-        /studio-pod/x/outputs /studio-pod/x/status /studiosx /inventoryx; do
+        /studio-pod/x/outputs /studio-pod/x/status /studiosx /inventoryx /network /network/playx; do
         call https "$API" "$path"
         expect_code 404
     done
@@ -151,7 +162,7 @@ test_what_web_does_not_serve_sends_the_transport_headers() {
 test_web_host_sends_its_api_paths_to_the_api() {
     local entry path backend
     for entry in /auth/steam:api /extension/x:api /telemetry:api /discord-invite:api /discord-bot:api \
-        /calendar/x.ics:api /quick-connect:api /telemetry/x:web /authx:web /:web "/matches/1?tab=x:web"; do
+        /calendar/x.ics:api /quick-connect:api /.well-known/5stack-network:api /.well-known/5stack-networkx:web /telemetry/x:web /authx:web /:web "/matches/1?tab=x:web"; do
         path="${entry%:*}"
         backend="${entry##*:}"
         call https "$WEB" "$path"
@@ -705,6 +716,7 @@ done
 start_long_requests
 for name in \
     test_api_allowlist_paths_reach_their_backends \
+    test_every_api_path_the_web_app_calls_has_a_route \
     test_paths_outside_the_allowlist_are_404 \
     test_hasura_healthz_is_rewritten \
     test_the_inventory_answers_under_its_path_on_the_api_host \

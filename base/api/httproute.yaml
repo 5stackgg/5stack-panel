@@ -98,10 +98,6 @@ spec:
         - path:
             type: PathPrefix
             value: /discord-activity
-        # The 5Stack queue on another panel's Play page.
-        - path:
-            type: PathPrefix
-            value: /network/play
         # The Player Management plugin's sanction sync, which doubles as the
         # heartbeat the panel reads to show it as active.
         - path:
@@ -120,6 +116,10 @@ spec:
         - path:
             type: Exact
             value: /5stack/knock
+        # The 5Stack queue on another panel's Play page.
+        - path:
+            type: PathPrefix
+            value: /network/play
       filters:
         - type: ExtensionRef
           extensionRef:

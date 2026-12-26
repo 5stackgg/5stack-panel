@@ -92,6 +92,10 @@ spec:
               mountPath: /serverfiles
             - name: csgo-server-files
               mountPath: /serverfiles-csgo
+            - name: css-server-files
+              mountPath: /serverfiles-css
+            - name: cs16-server-files
+              mountPath: /serverfiles-cs16
             - name: demos
               mountPath: /demos
             - name: dedicated-servers
@@ -127,6 +131,14 @@ spec:
         - name: csgo-server-files
           hostPath:
             path: /opt/5stack/serverfiles-csgo
+            type: DirectoryOrCreate
+        - name: css-server-files
+          hostPath:
+            path: /opt/5stack/serverfiles-css
+            type: DirectoryOrCreate
+        - name: cs16-server-files
+          hostPath:
+            path: /opt/5stack/serverfiles-cs16
             type: DirectoryOrCreate
         - name: demos
           hostPath:

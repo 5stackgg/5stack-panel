@@ -113,6 +113,14 @@ spec:
         - path:
             type: PathPrefix
             value: /cases
+        # Maps for the older games: the panel's uploads, and the public address
+        # players and game servers download them from.
+        - path:
+            type: PathPrefix
+            value: /game-maps
+        - path:
+            type: PathPrefix
+            value: /fastdl
         - path:
             type: Exact
             value: /5stack/knock

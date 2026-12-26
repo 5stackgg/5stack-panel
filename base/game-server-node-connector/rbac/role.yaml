@@ -18,3 +18,12 @@ rules:
       - pods/exec
     verbs:
       - create
+  # The login for the licensed game-streamer image, to download it ahead of jobs.
+  - apiGroups:
+      - ''
+    resources:
+      - secrets
+    resourceNames:
+      - 5stack-registry
+    verbs:
+      - get

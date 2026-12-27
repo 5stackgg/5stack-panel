@@ -9,6 +9,10 @@ spec:
       app: studio-program-profiles
   updateStrategy:
     type: RollingUpdate
+    rollingUpdate:
+      # Nodes that are switched off count towards this, but not towards what a
+      # percentage is taken of.
+      maxUnavailable: 1000
   template:
     metadata:
       labels:

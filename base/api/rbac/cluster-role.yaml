@@ -14,7 +14,7 @@ rules:
       - list
       - patch
       - delete
-  # PVs are cluster-scoped — server-creator provisions per-node game server volumes
+  # Older panels made volumes for each node; they are deleted with the node
   - apiGroups:
       - ''
     resources:
@@ -22,9 +22,6 @@ rules:
     verbs:
       - get
       - list
-      - watch
-      - create
-      - patch
       - delete
   # The studio program pod proves itself with its projected token; nothing is
   # bound to its service account.

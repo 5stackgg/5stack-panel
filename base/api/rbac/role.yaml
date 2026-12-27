@@ -85,10 +85,7 @@ rules:
     resources:
       - persistentvolumeclaims
     verbs:
-      - create
       - get
-      - list
-      - watch
       - delete
   - apiGroups:
       - 'batch'

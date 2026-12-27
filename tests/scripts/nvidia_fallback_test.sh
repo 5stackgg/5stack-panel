@@ -6,6 +6,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 BASE="$TEST_ROOT/base/game-server-node-connector/daemonset.yaml"
 NVIDIA="$TEST_ROOT/overlays/nvidia/game-server-node-connector-nvidia.yaml"
 FALLBACK="$TEST_ROOT/overlays/nvidia/game-server-node-connector-nvidia-fallback.yaml"
+NVIDIA_PLUGIN="$TEST_ROOT/overlays/nvidia/nvidia-plugin.yaml"
+STUDIO_PROGRAM="$TEST_ROOT/overlays/studio-program/daemonset.yaml"
 
 require_fallback() {
     [ -f "$FALLBACK" ] || fail "no fallback DaemonSet at $FALLBACK"
@@ -22,7 +24,7 @@ test_the_fallback_mounts_what_the_connector_does() {
 }
 
 test_a_node_that_is_off_never_holds_back_the_others() {
-    for manifest in "$BASE" "$NVIDIA" "$FALLBACK"; do
+    for manifest in "$BASE" "$NVIDIA" "$FALLBACK" "$NVIDIA_PLUGIN" "$STUDIO_PROGRAM"; do
         assert_contains "$(cat "$manifest")" "maxUnavailable: 1000"
     done
 }

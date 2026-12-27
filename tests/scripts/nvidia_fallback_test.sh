@@ -23,7 +23,7 @@ test_the_fallback_mounts_what_the_connector_does() {
 
 test_a_node_that_is_off_never_holds_back_the_others() {
     for manifest in "$BASE" "$NVIDIA" "$FALLBACK"; do
-        assert_contains "$(cat "$manifest")" "maxUnavailable: 100%"
+        assert_contains "$(cat "$manifest")" "maxUnavailable: 1000"
     done
 }
 

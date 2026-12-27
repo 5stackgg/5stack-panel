@@ -20,6 +20,7 @@ rules:
     resources:
       - persistentvolumes
     verbs:
+      - get
       - list
       - delete
   # The studio program pod proves itself with its projected token; nothing is

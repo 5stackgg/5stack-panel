@@ -9,7 +9,9 @@ spec:
   updateStrategy:
     type: RollingUpdate
     rollingUpdate:
-      maxUnavailable: 1
+      # A node that is switched off counts as unavailable, so any lower limit
+      # leaves the running ones on the old connector.
+      maxUnavailable: 100%
   selector:
     matchLabels:
       app: game-server-node-connector

@@ -21,6 +21,12 @@ test_the_fallback_mounts_what_the_connector_does() {
     assert_eq "$(mounts "$FALLBACK")" "$(mounts "$BASE")"
 }
 
+test_a_node_that_is_off_never_holds_back_the_others() {
+    for manifest in "$BASE" "$NVIDIA" "$FALLBACK"; do
+        assert_contains "$(cat "$manifest")" "maxUnavailable: 100%"
+    done
+}
+
 # The NVIDIA runtime hook fails on NVML when the driver isn't loaded.
 test_the_fallback_starts_without_the_nvidia_runtime() {
     require_fallback

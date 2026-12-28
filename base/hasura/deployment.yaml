@@ -44,7 +44,7 @@ spec:
                   matchLabels:
                     app: hasura
       containers:
-        - image: hasura/graphql-engine:v2.51.10-ce.cli-migrations-v3@sha256:4188ad15b4e6b66f2a2acd65cd74f516f4a3d7e3985bd83e4f9d34c26e2ca2e9
+        - image: hasura/graphql-engine:v2.51.11-ce.cli-migrations-v3@sha256:4ad8d3193cd4b57d8de2fa5e7befbd9aee2be9cb56c02e2b392dbd048aa8880b
           name: hasura
           # The cli-migrations entrypoint starts a temporary graphql-engine to
           # apply metadata, then kills it. On Ubuntu 26.04's kernel, containerd's

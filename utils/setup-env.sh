@@ -385,14 +385,14 @@ if [ "$CLOUDFLARE_MANAGED" = true ] && [ "$VAULT_MANAGER" != true ]; then
 fi
 
 # Replace $(RAND32) with a random base64 encoded string in all non-example env files
-replace_rand32_in_env_files "overlays/local-secrets"
+replace_rand32_in_env_files "overlays/local-secrets" || exit 1
 
 # Rokkan, the AI service, keeps its secrets in its own overlay so an install
 # without AI_ENABLED never generates them.
 if [ "$AI_ENABLED" = true ]; then
     if [ "$VAULT_MANAGER" = true ]; then
         copy_config_or_secrets "overlays/ai" "overlays/ai"
-        replace_rand32_in_env_files "overlays/ai"
+        replace_rand32_in_env_files "overlays/ai" || exit 1
     else
         warn "AI_ENABLED needs VAULT_MANAGER=true; the AI service will not be deployed."
     fi
@@ -405,8 +405,8 @@ fi
 # Web Push (VAPID) keys are deliberately not generated here: the api generates
 # its own pair into `settings` on first boot, and env keys override those, so
 # writing a pair on an update would orphan every existing push subscription.
-ensure_turn_secret_in_env_file "overlays/local-secrets/coturn-secrets.env"
-ensure_mediamtx_secrets_in_env_file "overlays/local-secrets/mediamtx-secrets.env"
+ensure_turn_secret_in_env_file "overlays/local-secrets/coturn-secrets.env" || exit 1
+ensure_mediamtx_secrets_in_env_file "overlays/local-secrets/mediamtx-secrets.env" || exit 1
 
 # Same reasoning again: these two only matter for a remote bucket, and an
 # existing install would never see them turn up in its own s3-config.env.
@@ -420,13 +420,7 @@ if [ -f "/var/lib/rancher/k3s/server/node-token" ]; then
 fi
 
 if [ -n "$K3S_TOKEN" ]; then
-    if grep -q "^K3S_TOKEN=" overlays/local-secrets/api-secrets.env; then
-        echo "K3S_TOKEN already set"
-        update_env_var "overlays/local-secrets/api-secrets.env" "K3S_TOKEN" "$K3S_TOKEN"
-    else
-        echo "K3S_TOKEN not set, setting it"
-        echo "K3S_TOKEN=$K3S_TOKEN" >> overlays/local-secrets/api-secrets.env
-    fi
+    update_env_var "overlays/local-secrets/api-secrets.env" "K3S_TOKEN" "$K3S_TOKEN"
 fi
 
 load_domains_and_hosts

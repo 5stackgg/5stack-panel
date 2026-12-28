@@ -23,7 +23,7 @@ ensure_mediamtx_secrets_in_env_file() {
 
         secret=$(openssl rand -hex 16)
         if [ -z "$secret" ]; then
-            echo "Warning: unable to generate $key (openssl missing?)" >&2
+            echo "Error: could not make $key; is openssl installed? Install it, then run this again." >&2
             return 1
         fi
 

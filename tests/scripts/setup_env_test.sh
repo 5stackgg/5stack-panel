@@ -597,4 +597,132 @@ test_the_token_page_asks_for_exactly_what_setup_uses() {
     assert_eq "$keys" "zone:read dns:edit zone_settings:edit ssl_and_certificates:read config_settings:edit cache_settings:edit workers_routes:edit workers_scripts:edit bot_management:read dynamic_url_redirects:edit page_rules:read"
 }
 
+fake_openssl() {
+    mkdir -p "$WORK_DIR/bin"
+    printf '#!/bin/sh\n%s\n' "$1" >"$WORK_DIR/bin/openssl"
+    chmod +x "$WORK_DIR/bin/openssl"
+}
+
+setup_env_stops() {
+    if PATH="$WORK_DIR/bin:$PATH" bash -c 'source "$1/utils/utils.sh"; echo "went on"' _ "$PANEL" </dev/null >"$WORK_DIR/setup-output" 2>&1; then
+        fail "setup went on without its secrets"
+    fi
+    assert_contains "$(cat "$WORK_DIR/setup-output")" "is openssl installed"
+    assert_not_contains "$(cat "$WORK_DIR/setup-output")" "went on"
+    assert_eq "$(env_lines overlays/local-secrets/api-secrets.env ENC_SECRET)" "$(grep '^ENC_SECRET=' "$PANEL/overlays/local-secrets/api-secrets.env.example")"
+}
+
+test_setup_stops_when_openssl_fails() {
+    make_panel
+    set_sibling_domains
+    fake_openssl 'exit 1'
+    setup_env_stops
+}
+
+test_setup_stops_when_openssl_gives_nothing() {
+    make_panel
+    set_sibling_domains
+    fake_openssl 'exit 0'
+    setup_env_stops
+}
+
+test_setup_stops_when_openssl_gives_too_little() {
+    make_panel
+    set_sibling_domains
+    fake_openssl 'echo abc'
+    setup_env_stops
+}
+
+test_setup_makes_every_secret_once_openssl_works() {
+    make_panel
+    set_sibling_domains
+    fake_openssl 'exit 1'
+    setup_env_stops
+    run_setup_env
+    if grep -rnF "\$(RAND32)" "$PANEL/overlays/local-secrets" --include='*.env'; then
+        fail "a secret was not made"
+    fi
+    local app enc
+    app="$(env_lines overlays/local-secrets/api-secrets.env APP_KEY)"
+    enc="$(env_lines overlays/local-secrets/api-secrets.env ENC_SECRET)"
+    assert_eq "$(printf '%s' "${enc#*=}" | wc -c | tr -d ' ')" 44
+    if [ "${app#*=}" = "${enc#*=}" ]; then
+        fail "two secrets are the same"
+    fi
+}
+
+test_setup_keeps_the_secrets_it_already_has() {
+    make_panel
+    set_sibling_domains
+    run_setup_env
+    local before
+    before="$(cat "$PANEL"/overlays/local-secrets/*.env)"
+    fake_openssl 'exit 1'
+    PATH="$WORK_DIR/bin:$PATH" run_setup_env
+    if [ "$(cat "$PANEL"/overlays/local-secrets/*.env)" != "$before" ]; then
+        fail "a secret changed"
+    fi
+}
+
+test_a_full_disk_never_empties_the_secrets() {
+    make_panel
+    set_sibling_domains
+    run_setup_env
+    printf '%s\n' "NEW_SECRET=\$(RAND32)" >>"$PANEL/overlays/local-secrets/api-secrets.env"
+    local before
+    before="$(cat "$PANEL/overlays/local-secrets/api-secrets.env")"
+    if bash -c 'source "$1/utils/replace_rand32_in_env_files.sh"; printf() { return 1; }; replace_rand32_in_env_files "$1/overlays/local-secrets"' _ "$PANEL" >"$WORK_DIR/setup-output" 2>&1; then
+        fail "it went on although nothing could be written"
+    fi
+    assert_contains "$(cat "$WORK_DIR/setup-output")" "is the disk full"
+    assert_eq "$(cat "$PANEL/overlays/local-secrets/api-secrets.env")" "$before"
+}
+
+an_update_without() {
+    make_panel
+    set_sibling_domains
+    run_setup_env
+    set_env "$1" "$2" ""
+    fake_openssl 'exit 1'
+    if PATH="$WORK_DIR/bin:$PATH" bash -c 'source "$1/utils/utils.sh"; echo "went on"' _ "$PANEL" </dev/null >"$WORK_DIR/setup-output" 2>&1; then
+        fail "the update went on without $2"
+    fi
+    assert_contains "$(cat "$WORK_DIR/setup-output")" "is openssl installed"
+}
+
+test_an_update_stops_when_it_cannot_make_the_turn_secret() {
+    an_update_without overlays/local-secrets/coturn-secrets.env TURN_SECRET
+}
+
+test_an_update_stops_when_it_cannot_make_a_mediamtx_password() {
+    an_update_without overlays/local-secrets/mediamtx-secrets.env MEDIAMTX_API_PASSWORD
+}
+
+test_only_the_owner_can_read_the_secrets() {
+    make_panel
+    set_sibling_domains
+    chmod 644 "$PANEL"/overlays/local-secrets/*.env
+    run_setup_env
+    local private name
+    for name in api hasura redis timescaledb; do
+        private="$(find "$PANEL/overlays/local-secrets/$name-secrets.env" -perm 600)"
+        if [ -z "$private" ]; then
+            fail "others can read $name-secrets.env"
+        fi
+    done
+}
+
+test_the_k3s_token_never_joins_the_secret_above_it() {
+    make_panel
+    set_sibling_domains
+    run_setup_env
+    local file="$PANEL/overlays/local-secrets/api-secrets.env"
+    grep -v "^K3S_TOKEN=\|^ENC_SECRET=" "$file" >"$file.tmp"
+    printf 'ENC_SECRET=kept' >>"$file.tmp"
+    mv "$file.tmp" "$file"
+    K3S_TOKEN=token run_setup_env
+    assert_eq "$(env_lines overlays/local-secrets/api-secrets.env ENC_SECRET)" "ENC_SECRET=kept"
+    assert_eq "$(env_lines overlays/local-secrets/api-secrets.env K3S_TOKEN)" "K3S_TOKEN=token"
+}
+
 run_tests

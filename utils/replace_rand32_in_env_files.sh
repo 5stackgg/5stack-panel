@@ -16,13 +16,18 @@ replace_rand32_in_env_files() {
     # value and no secret is ever interpreted as a sed pattern.
     for env_file in "$secrets_dir"/*.env; do
         if [[ -f "$env_file" && ! "$env_file" == *.example ]]; then
-            local tmp_file
+            local tmp_file random_string
             tmp_file=$(mktemp)
             while IFS= read -r line || [[ -n "$line" ]]; do
                 while [[ "$line" == *'$(RAND32)'* ]]; do
                     # base64 alphabet minus '/' and padding '='; the remaining
                     # chars ([A-Za-z0-9+_]) are all literal in the replacement.
-                    random_string=$(openssl rand -base64 32 | tr '/' '_' | tr '=' '_')
+                    if ! random_string=$(openssl rand -base64 32) || [ "${#random_string}" -lt 44 ]; then
+                        rm -f "$tmp_file"
+                        echo "Error: could not make a secret for $env_file; is openssl installed? Install it, then run this again." >&2
+                        return 1
+                    fi
+                    random_string=${random_string//[\/=]/_}
                     line=${line/'$(RAND32)'/$random_string}
                 done
                 printf '%s\n' "$line" >> "$tmp_file"

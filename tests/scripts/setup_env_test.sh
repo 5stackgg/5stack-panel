@@ -597,4 +597,71 @@ test_the_token_page_asks_for_exactly_what_setup_uses() {
     assert_eq "$keys" "zone:read dns:edit zone_settings:edit ssl_and_certificates:read config_settings:edit cache_settings:edit workers_routes:edit workers_scripts:edit bot_management:read dynamic_url_redirects:edit page_rules:read"
 }
 
+fake_openssl() {
+    mkdir -p "$WORK_DIR/bin"
+    printf '#!/bin/sh\n%s\n' "$1" >"$WORK_DIR/bin/openssl"
+    chmod +x "$WORK_DIR/bin/openssl"
+}
+
+setup_env_stops() {
+    if PATH="$WORK_DIR/bin:$PATH" bash -c 'source "$1/utils/utils.sh"; echo "went on"' _ "$PANEL" </dev/null >"$WORK_DIR/setup-output" 2>&1; then
+        fail "setup went on without its secrets"
+    fi
+    assert_contains "$(cat "$WORK_DIR/setup-output")" "is openssl installed"
+    assert_not_contains "$(cat "$WORK_DIR/setup-output")" "went on"
+    assert_eq "$(env_lines overlays/local-secrets/api-secrets.env ENC_SECRET)" "$(grep '^ENC_SECRET=' "$PANEL/overlays/local-secrets/api-secrets.env.example")"
+}
+
+test_setup_stops_when_openssl_fails() {
+    make_panel
+    set_sibling_domains
+    fake_openssl 'exit 1'
+    setup_env_stops
+}
+
+test_setup_stops_when_openssl_gives_nothing() {
+    make_panel
+    set_sibling_domains
+    fake_openssl 'exit 0'
+    setup_env_stops
+}
+
+test_setup_stops_when_openssl_gives_too_little() {
+    make_panel
+    set_sibling_domains
+    fake_openssl 'echo abc'
+    setup_env_stops
+}
+
+test_setup_makes_every_secret_once_openssl_works() {
+    make_panel
+    set_sibling_domains
+    fake_openssl 'exit 1'
+    setup_env_stops
+    run_setup_env
+    if grep -rnF '$(RAND32)' "$PANEL/overlays/local-secrets" --include='*.env'; then
+        fail "a secret was not made"
+    fi
+    local app enc
+    app="$(env_lines overlays/local-secrets/api-secrets.env APP_KEY)"
+    enc="$(env_lines overlays/local-secrets/api-secrets.env ENC_SECRET)"
+    assert_eq "$(printf '%s' "${enc#*=}" | wc -c | tr -d ' ')" 44
+    if [ "${app#*=}" = "${enc#*=}" ]; then
+        fail "two secrets are the same"
+    fi
+}
+
+test_setup_keeps_the_secrets_it_already_has() {
+    make_panel
+    set_sibling_domains
+    run_setup_env
+    local before
+    before="$(cat "$PANEL"/overlays/local-secrets/*.env)"
+    fake_openssl 'exit 1'
+    PATH="$WORK_DIR/bin:$PATH" run_setup_env
+    if [ "$(cat "$PANEL"/overlays/local-secrets/*.env)" != "$before" ]; then
+        fail "a secret changed"
+    fi
+}
+
 run_tests

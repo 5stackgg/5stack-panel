@@ -385,14 +385,14 @@ if [ "$CLOUDFLARE_MANAGED" = true ] && [ "$VAULT_MANAGER" != true ]; then
 fi
 
 # Replace $(RAND32) with a random base64 encoded string in all non-example env files
-replace_rand32_in_env_files "overlays/local-secrets"
+replace_rand32_in_env_files "overlays/local-secrets" || exit 1
 
 # Rokkan, the AI service, keeps its secrets in its own overlay so an install
 # without AI_ENABLED never generates them.
 if [ "$AI_ENABLED" = true ]; then
     if [ "$VAULT_MANAGER" = true ]; then
         copy_config_or_secrets "overlays/ai" "overlays/ai"
-        replace_rand32_in_env_files "overlays/ai"
+        replace_rand32_in_env_files "overlays/ai" || exit 1
     else
         warn "AI_ENABLED needs VAULT_MANAGER=true; the AI service will not be deployed."
     fi

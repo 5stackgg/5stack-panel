@@ -15,9 +15,13 @@ replace_rand32_in_env_files() {
     # replace-first substitution (not sed) so each occurrence gets a distinct
     # value and no secret is ever interpreted as a sed pattern.
     for env_file in "$secrets_dir"/*.env; do
-        if [[ -f "$env_file" && ! "$env_file" == *.example ]]; then
+        if [[ ! -f "$env_file" ]]; then
+            continue
+        fi
+        chmod 600 "$env_file" || return 1
+        if grep -qF '$(RAND32)' "$env_file"; then
             local tmp_file random_string
-            tmp_file=$(mktemp)
+            tmp_file=$(mktemp) || return 1
             while IFS= read -r line || [[ -n "$line" ]]; do
                 while [[ "$line" == *'$(RAND32)'* ]]; do
                     # base64 alphabet minus '/' and padding '='; the remaining
@@ -30,9 +34,13 @@ replace_rand32_in_env_files() {
                     random_string=${random_string//[\/=]/_}
                     line=${line/'$(RAND32)'/$random_string}
                 done
-                printf '%s\n' "$line" >> "$tmp_file"
+                if ! printf '%s\n' "$line" >> "$tmp_file"; then
+                    rm -f "$tmp_file"
+                    echo "Error: could not write $env_file; is the disk full?" >&2
+                    return 1
+                fi
             done < "$env_file"
-            mv "$tmp_file" "$env_file"
+            mv "$tmp_file" "$env_file" || return 1
         fi
     done
 }

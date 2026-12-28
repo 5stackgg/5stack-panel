@@ -29,8 +29,8 @@ ensure_turn_secret_in_env_file() {
     secret=$(openssl rand -hex 32)
 
     if [ -z "$secret" ]; then
-        echo "Warning: unable to generate TURN secret (openssl missing?)" >&2
-        return
+        echo "Error: could not make the TURN secret; is openssl installed? Install it, then run this again." >&2
+        return 1
     fi
 
     # Drop a blank placeholder so the key can never end up in the file twice.

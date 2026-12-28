@@ -639,7 +639,7 @@ test_setup_makes_every_secret_once_openssl_works() {
     fake_openssl 'exit 1'
     setup_env_stops
     run_setup_env
-    if grep -rnF '$(RAND32)' "$PANEL/overlays/local-secrets" --include='*.env'; then
+    if grep -rnF "\$(RAND32)" "$PANEL/overlays/local-secrets" --include='*.env'; then
         fail "a secret was not made"
     fi
     local app enc
@@ -662,6 +662,54 @@ test_setup_keeps_the_secrets_it_already_has() {
     if [ "$(cat "$PANEL"/overlays/local-secrets/*.env)" != "$before" ]; then
         fail "a secret changed"
     fi
+}
+
+test_a_full_disk_never_empties_the_secrets() {
+    make_panel
+    set_sibling_domains
+    run_setup_env
+    printf '%s\n' "NEW_SECRET=\$(RAND32)" >>"$PANEL/overlays/local-secrets/api-secrets.env"
+    local before
+    before="$(cat "$PANEL/overlays/local-secrets/api-secrets.env")"
+    if bash -c 'source "$1/utils/replace_rand32_in_env_files.sh"; printf() { return 1; }; replace_rand32_in_env_files "$1/overlays/local-secrets"' _ "$PANEL" >"$WORK_DIR/setup-output" 2>&1; then
+        fail "it went on although nothing could be written"
+    fi
+    assert_contains "$(cat "$WORK_DIR/setup-output")" "is the disk full"
+    assert_eq "$(cat "$PANEL/overlays/local-secrets/api-secrets.env")" "$before"
+}
+
+an_update_without() {
+    make_panel
+    set_sibling_domains
+    run_setup_env
+    set_env "$1" "$2" ""
+    fake_openssl 'exit 1'
+    if PATH="$WORK_DIR/bin:$PATH" bash -c 'source "$1/utils/utils.sh"; echo "went on"' _ "$PANEL" </dev/null >"$WORK_DIR/setup-output" 2>&1; then
+        fail "the update went on without $2"
+    fi
+    assert_contains "$(cat "$WORK_DIR/setup-output")" "is openssl installed"
+}
+
+test_an_update_stops_when_it_cannot_make_the_turn_secret() {
+    an_update_without overlays/local-secrets/coturn-secrets.env TURN_SECRET
+}
+
+test_an_update_stops_when_it_cannot_make_a_mediamtx_password() {
+    an_update_without overlays/local-secrets/mediamtx-secrets.env MEDIAMTX_API_PASSWORD
+}
+
+test_only_the_owner_can_read_the_secrets() {
+    make_panel
+    set_sibling_domains
+    chmod 644 "$PANEL"/overlays/local-secrets/*.env
+    run_setup_env
+    local private name
+    for name in api hasura redis timescaledb; do
+        private="$(find "$PANEL/overlays/local-secrets/$name-secrets.env" -perm 600)"
+        if [ -z "$private" ]; then
+            fail "others can read $name-secrets.env"
+        fi
+    done
 }
 
 run_tests

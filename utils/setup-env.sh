@@ -405,8 +405,8 @@ fi
 # Web Push (VAPID) keys are deliberately not generated here: the api generates
 # its own pair into `settings` on first boot, and env keys override those, so
 # writing a pair on an update would orphan every existing push subscription.
-ensure_turn_secret_in_env_file "overlays/local-secrets/coturn-secrets.env"
-ensure_mediamtx_secrets_in_env_file "overlays/local-secrets/mediamtx-secrets.env"
+ensure_turn_secret_in_env_file "overlays/local-secrets/coturn-secrets.env" || exit 1
+ensure_mediamtx_secrets_in_env_file "overlays/local-secrets/mediamtx-secrets.env" || exit 1
 
 # Same reasoning again: these two only matter for a remote bucket, and an
 # existing install would never see them turn up in its own s3-config.env.

@@ -419,8 +419,8 @@ function pinContentType(headers: Headers, key: string) {
 }
 
 // Decorates a response on its way to the client: mp4 Content-Type fix, the
-// pinned type, the view beacon, and no-store on anything but a 2xx. The body is
-// never read or rewritten here.
+// pinned type, the CORS headers, the view beacon, and no-store on anything but a
+// 2xx. The body is never read or rewritten here.
 function clientResponse(
   source: Response,
   opts: {
@@ -445,6 +445,13 @@ function clientResponse(
   }
   if (!headers.has("Accept-Ranges")) {
     headers.set("Accept-Ranges", "bytes");
+  }
+  // For the origin that asks now: a cached copy can carry another one's.
+  headers.delete("Access-Control-Allow-Credentials");
+  for (const [name, value] of Object.entries(
+    corsHeaders(opts.request.headers.get("Origin")),
+  )) {
+    headers.set(name, value);
   }
   if (opts.track && spansViewThreshold(source.status, headers)) {
     registerView(opts.request, opts.key, opts.env, opts.ctx);
@@ -550,8 +557,9 @@ export default {
     // request and got the Worker killed mid-stream ("exceeded CPU time limit"),
     // which browsers report as ERR_HTTP2_PROTOCOL_ERROR / ERR_QUIC_PROTOCOL_ERROR.
     //
-    // Origin is in the cache key so each caller gets its own
-    // Access-Control-Allow-Origin (credentialed fetches can't take `*`).
+    // Origin is in the cache key, yet one origin's copy has turned up under
+    // another's. So clientResponse sets the CORS headers and never trusts the
+    // stored ones.
     const cache = caches.default;
     const cacheUrl = `${cacheableUrl(url)}#origin=${reqOrigin ?? ""}`;
     const cacheKey = new Request(cacheUrl, { method: "GET" });
@@ -644,6 +652,8 @@ export default {
           : `public, max-age=${ttl}`,
       );
     }
+    // clientResponse sets these again. They stay on the stored copy for a worker
+    // version that still answers with them, during a deploy or after a rollback.
     for (const [k, v] of Object.entries(corsHeaders(reqOrigin))) {
       headers.set(k, v);
     }

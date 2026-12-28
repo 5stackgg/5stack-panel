@@ -110,6 +110,92 @@ describe("backblaze-proxy map assets", () => {
   }
 });
 
+describe("backblaze-proxy CORS on a copy the edge cached for another site", () => {
+  const OTHER = "https://other.example.test";
+  const own = {
+    "Access-Control-Allow-Origin": OTHER,
+    "Access-Control-Allow-Credentials": "true",
+    Vary: "Origin",
+  };
+
+  function hold(copy: Response) {
+    (globalThis as any).caches = {
+      default: { match: async () => copy, put: async () => {} },
+    };
+  }
+
+  function ask(headers: Record<string, string>, method = "GET") {
+    const ctx = { waitUntil: () => {}, passThroughOnException: () => {} };
+    return worker.fetch(
+      new Request("https://demo-dl.5stack.gg/maps/25537370/manifest.json", {
+        method,
+        headers,
+      }),
+      env,
+      ctx as any,
+    );
+  }
+
+  function assertFor(response: Response, origin: string) {
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
+    assert.equal(
+      response.headers.get("Access-Control-Allow-Credentials"),
+      origin === "*" ? null : "true",
+    );
+    assert.equal(response.headers.get("Vary"), "Origin");
+    assert.equal(upstream.mock.callCount(), 0);
+  }
+
+  it("answers the whole file for the site that asks", async () => {
+    const copy = new Response("abc", { status: 200, headers: own });
+    hold(copy);
+
+    const response = await ask({ Origin: ORIGIN });
+
+    assert.equal(response.status, 200);
+    assertFor(response, ORIGIN);
+    assert.equal(response.body, copy.body);
+  });
+
+  it("answers a range for the site that asks, with the bytes the cache cut", async () => {
+    const copy = new Response("abc", {
+      status: 206,
+      headers: { ...own, "Content-Range": "bytes 0-2/100" },
+    });
+    hold(copy);
+
+    const response = await ask({ Origin: ORIGIN, Range: "bytes=0-2" });
+
+    assert.equal(response.status, 206);
+    assert.equal(response.headers.get("Content-Range"), "bytes 0-2/100");
+    assertFor(response, ORIGIN);
+    assert.equal(response.body, copy.body);
+  });
+
+  it("answers a HEAD for the site that asks", async () => {
+    hold(new Response("abc", { status: 200, headers: own }));
+
+    assertFor(await ask({ Origin: ORIGIN }, "HEAD"), ORIGIN);
+  });
+
+  it("names no site to a request without an origin", async () => {
+    hold(new Response("abc", { status: 200, headers: own }));
+
+    assertFor(await ask({}), "*");
+  });
+
+  it("allows credentials on a copy stored for a request without an origin", async () => {
+    hold(
+      new Response("abc", {
+        status: 200,
+        headers: { "Access-Control-Allow-Origin": "*", Vary: "Origin" },
+      }),
+    );
+
+    assertFor(await ask({ Origin: ORIGIN }), ORIGIN);
+  });
+});
+
 describe("backblaze-proxy upstream failures", () => {
   it("answers with B2's 403 once every retry is spent", async () => {
     upstream = mock.fn(

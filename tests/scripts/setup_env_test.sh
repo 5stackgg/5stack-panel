@@ -712,4 +712,17 @@ test_only_the_owner_can_read_the_secrets() {
     done
 }
 
+test_the_k3s_token_never_joins_the_secret_above_it() {
+    make_panel
+    set_sibling_domains
+    run_setup_env
+    local file="$PANEL/overlays/local-secrets/api-secrets.env"
+    grep -v "^K3S_TOKEN=\|^ENC_SECRET=" "$file" >"$file.tmp"
+    printf 'ENC_SECRET=kept' >>"$file.tmp"
+    mv "$file.tmp" "$file"
+    K3S_TOKEN=token run_setup_env
+    assert_eq "$(env_lines overlays/local-secrets/api-secrets.env ENC_SECRET)" "ENC_SECRET=kept"
+    assert_eq "$(env_lines overlays/local-secrets/api-secrets.env K3S_TOKEN)" "K3S_TOKEN=token"
+}
+
 run_tests

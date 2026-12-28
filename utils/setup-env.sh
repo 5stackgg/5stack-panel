@@ -420,13 +420,7 @@ if [ -f "/var/lib/rancher/k3s/server/node-token" ]; then
 fi
 
 if [ -n "$K3S_TOKEN" ]; then
-    if grep -q "^K3S_TOKEN=" overlays/local-secrets/api-secrets.env; then
-        echo "K3S_TOKEN already set"
-        update_env_var "overlays/local-secrets/api-secrets.env" "K3S_TOKEN" "$K3S_TOKEN"
-    else
-        echo "K3S_TOKEN not set, setting it"
-        echo "K3S_TOKEN=$K3S_TOKEN" >> overlays/local-secrets/api-secrets.env
-    fi
+    update_env_var "overlays/local-secrets/api-secrets.env" "K3S_TOKEN" "$K3S_TOKEN"
 fi
 
 load_domains_and_hosts

@@ -225,17 +225,17 @@ test_no_credential_but_the_api_users_reaches_the_api() {
     expect client 404 "$PRIVATE" api GET 9997 /v3/config/paths/get/probe
 }
 
-# Past authentication the playback server answers 400 for a path with nothing
+# Past authentication the playback server answers 404 for a path with nothing
 # recorded.
 test_recorded_voice_is_played_back_by_the_api_user_alone_and_only_voice() {
     local subnet user path query="duration=1&format=mp4&start=2026-01-01T00:00:00Z"
     for subnet in $PRIVATE_NETWORKS; do
-        expect client 400 "$subnet" api GET 9996 "/list?path=$VOICE"
+        expect client 404 "$subnet" api GET 9996 "/list?path=$VOICE"
     done
     for subnet in $PUBLIC_NETWORKS; do
         expect client 401 "$subnet" api GET 9996 "/list?path=$VOICE"
         expect client 401 "$subnet" api GET 9996 "/list?path=$VOICE" "" "X-Forwarded-For: 10.0.0.1" "X-Real-IP: 10.0.0.1"
-        expect node 400 "$subnet" api GET 9996 "/list?path=$VOICE"
+        expect node 404 "$subnet" api GET 9996 "/list?path=$VOICE"
         for user in - relay viewer; do
             expect client 401 "$subnet" "$user" GET 9996 "/list?path=$VOICE"
         done
@@ -447,11 +447,12 @@ print(next((item["source"] for item in items if item["name"] == sys.argv[3]), "m
 # credentials then gets the picture by the feed's name alone.
 test_a_feed_pulls_its_match_as_the_viewer_and_anyone_reads_it_over_srt() {
     local match=7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d source status
-    source="srt://127.0.0.1:8890?streamid=read%3A$match%3Aviewer%3A$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$(password MEDIAMTX_VIEWER_PASSWORD)")"
+    source="srt://127.0.0.1:8890?streamid=read%3A$match%3Aviewer%3A$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$(password MEDIAMTX_VIEWER_PASSWORD)")&path=$match&key=0123456789abcdef"
     assert_eq "$(api_post "add/$FEED" "{\"source\": \"$source\", \"sourceOnDemand\": true}")" 200
     # The api compares this to decide a feed is unchanged; a rewritten source
-    # would make every poll replace the path and drop its readers.
-    assert_eq "$(path_source "$FEED")" "$source"
+    # would make every poll replace the path and drop its readers. MediaMTX hides
+    # the stream id, so path and key say what it held.
+    assert_eq "$(path_source "$FEED")" "srt://127.0.0.1:8890?streamid=<redacted>&path=$match&key=0123456789abcdef"
     srt client "$PRIVATE" "publish:$match:streamer:$(password MEDIAMTX_STREAMER_PASSWORD)" 15 &
     for _ in $(seq 1 10); do
         [ "$(ready "$match")" = true ] && break
@@ -495,7 +496,7 @@ urllib.request.urlopen(request, timeout=10)
 # or HLS, loses the picture then rather than at their next reconnect.
 test_deleting_a_feed_cuts_off_readers_already_watching() {
     local match=8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e source code reader publisher deleted_at ended_at
-    source="srt://127.0.0.1:8890?streamid=read%3A$match%3Aviewer%3A$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$(password MEDIAMTX_VIEWER_PASSWORD)")"
+    source="srt://127.0.0.1:8890?streamid=read%3A$match%3Aviewer%3A$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$(password MEDIAMTX_VIEWER_PASSWORD)")&path=$match&key=0123456789abcdef"
     assert_eq "$(api_post "add/$FEED" "{\"source\": \"$source\", \"sourceOnDemand\": true}")" 200
     srt_publish_for "$match" 40 &
     publisher=$!

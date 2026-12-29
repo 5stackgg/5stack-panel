@@ -46,7 +46,7 @@ spec:
             - { name: node-config, mountPath: /config }
       containers:
         - name: mediamtx
-          image: ghcr.io/5stackgg/mediamtx:1.21.3-astits1.17.0@sha256:b0c56ebc628c55b701174f884ff3e6673f0186fa2faa80a469c2f3b7fbc3d572
+          image: bluenviron/mediamtx:1.23.0@sha256:f4834aaaae8fc4ddd120c19e2355d970a3d261202a9050c4fa69e56c55ef8b4a
           args: [/config/mediamtx.yml]
           env:
             # The passwords of mediamtx.yml's users, in their order there.

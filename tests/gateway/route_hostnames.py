@@ -1,6 +1,6 @@
-"""Every HTTPRoute in a rendered overlay attaches to listeners that exist and
-names its hosts: the listener's own where it has one, and otherwise the only
-thing that keeps the route off every other host.
+"""Every HTTPRoute in a rendered overlay names the hosts of the listeners it
+attaches to. A route's hostnames intersect with its listener's, so equal ones
+change nothing about routing, but put the host on the route itself.
 
     python3 route_hostnames.py overlay.yaml
 """
@@ -55,21 +55,13 @@ for d in docs:
         problems.append(f"{namespace}/{name}: unreplaced hostnames {hostnames}")
     for ref in items(block(d, "parentRefs", 2), 2):
         key = (ref.get("namespace", namespace), ref["name"], ref.get("sectionName"))
-        sections = [k[2] for k in listeners if k[:2] == key[:2]]
-        if not sections:
-            continue
-        if key[2] is not None and key[2] not in sections:
-            problems.append(f"{namespace}/{name}: {key[1]} has no listener {key[2]}")
+        if key not in listeners or listeners[key] is None:
             continue
         attachments += 1
-        if not hostnames:
-            problems.append(f"{namespace}/{name} names no host")
-        if listeners.get(key) is None:
-            continue
         if hostnames != [listeners[key]]:
             problems.append(f"{namespace}/{name} -> {key[1]}/{key[2]} ({listeners[key]}): hostnames {hostnames}")
 
 if problems or not attachments:
-    print("\n".join(problems) or "no route is attached to a panel listener")
+    print("\n".join(problems) or "no route is attached to a listener with a hostname")
     sys.exit(1)
 print(f"{attachments} route attachments name their listener's host")

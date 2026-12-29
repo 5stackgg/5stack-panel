@@ -20,6 +20,11 @@ replacements:
         fieldPaths:
           - spec.listeners.[name=web].hostname
       - select:
+          kind: Gateway
+          name: 5stack-tls
+        fieldPaths:
+          - spec.listeners.[name=web].hostname
+      - select:
           kind: Middleware
           name: mediamtx-cors
         fieldPaths:
@@ -52,6 +57,11 @@ replacements:
           name: 5stack
         fieldPaths:
           - spec.listeners.[name=api].hostname
+      - select:
+          kind: Gateway
+          name: 5stack-tls
+        fieldPaths:
+          - spec.listeners.[name=api].hostname
   - source:
       kind: ConfigMap
       name: api-config
@@ -65,6 +75,11 @@ replacements:
       - select:
           kind: Gateway
           name: 5stack
+        fieldPaths:
+          - spec.listeners.[name=demos].hostname
+      - select:
+          kind: Gateway
+          name: 5stack-tls
         fieldPaths:
           - spec.listeners.[name=demos].hostname
   - source:
@@ -82,6 +97,11 @@ replacements:
           name: 5stack
         fieldPaths:
           - spec.listeners.[name=ws].hostname
+      - select:
+          kind: Gateway
+          name: 5stack-tls
+        fieldPaths:
+          - spec.listeners.[name=ws].hostname
   - source:
       kind: ConfigMap
       name: api-config
@@ -95,6 +115,11 @@ replacements:
       - select:
           kind: Gateway
           name: 5stack
+        fieldPaths:
+          - spec.listeners.[name=relay].hostname
+      - select:
+          kind: Gateway
+          name: 5stack-tls
         fieldPaths:
           - spec.listeners.[name=relay].hostname
   - source:
@@ -115,6 +140,11 @@ replacements:
       - select:
           kind: Gateway
           name: 5stack
+        fieldPaths:
+          - spec.listeners.[name=game-stream].hostname
+      - select:
+          kind: Gateway
+          name: 5stack-tls
         fieldPaths:
           - spec.listeners.[name=game-stream].hostname
   - source:

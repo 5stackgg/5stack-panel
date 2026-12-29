@@ -454,8 +454,8 @@ test_the_shared_gateway_answers_on_443_as_well() {
     expect_json '.headers["x-forwarded-proto"]' http
 }
 
-# No listener on 443 has a hostname: the panel's certificate is picked by the
-# names on it, and its hosts by its routes.
+# The shared listener on 443 has no hostname; the panel's own listeners carry
+# theirs, so they keep their hosts and their certificate.
 test_panel_hosts_keep_their_certificate_beside_the_shared_listener() {
     [ "$(served_certificate "$API")" = "subject=CN=$WEB" ] || fail "$API was served $(served_certificate "$API")"
     call https "$API" /me

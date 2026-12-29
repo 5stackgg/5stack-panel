@@ -61,6 +61,8 @@ init = next((c for c in spec.get("initContainers", []) if c["name"] == "node-add
 mediamtx = next(c for c in spec["containers"] if c["name"] == "mediamtx")
 passwords = [f"{e['name']}={e['valueFrom']['secretKeyRef']['key']}" for e in mediamtx.get("env", [])
              if e["name"].startswith("MTX_") and "secretKeyRef" in e.get("valueFrom", {})]
+tidy = next((c["command"] for c in spec.get("initContainers", []) if c["name"] == "recordings"), ["true"])
+print(f"RECORDINGS_INIT=({shlex.join(tidy)})")
 recordings = next(v for v in spec["volumes"] if v["name"] == "recordings")
 for name, value in [("RECORDINGS_ON_NODE", "yes" if "hostPath" in recordings else ""), ("INIT_IMAGE", init["image"]), ("INIT_COMMAND", " ".join(init["command"])),
                     ("MEDIAMTX_IMAGE", mediamtx["image"]),
@@ -164,7 +166,10 @@ start() {
 # A pod of the Deployment: a hostPath outlives it, an emptyDir is new each time.
 start_mediamtx() {
     local recordings=/recordings first="${PRIVATE_NETWORKS%% *}"
-    [ -n "$RECORDINGS_ON_NODE" ] && recordings="$PREFIX-recordings:/recordings"
+    if [ -n "$RECORDINGS_ON_NODE" ]; then
+        recordings="$PREFIX-recordings:/recordings"
+        docker run --rm -v "$recordings" "$INIT_IMAGE" "${RECORDINGS_INIT[@]}" || return 1
+    fi
     docker run -d --name "$PREFIX-mediamtx" --network "container:$PREFIX-node" -v "$MEDIAMTX_CONFIG" -v "$recordings" \
         $(mediamtx_env) "$MEDIAMTX_IMAGE" $MEDIAMTX_ARGS >/dev/null || return 1
     for _ in $(seq 1 30); do
@@ -559,7 +564,10 @@ test_recorded_voice_outlives_the_pod() {
     assert_eq "$(recorded_spans "$path")" 1
     docker stop "$PREFIX-mediamtx" >/dev/null
     docker rm -v "$PREFIX-mediamtx" >/dev/null
+    docker run --rm -v "$PREFIX-recordings:/recordings" "$INIT_IMAGE" mkdir /recordings/left-behind
     start_mediamtx || fail "MediaMTX did not start again"
+    assert_eq "$(docker run --rm -v "$PREFIX-recordings:/recordings" "$INIT_IMAGE" sh -c 'stat -c %a /recordings; ls /recordings')" "700
+$path"
     assert_eq "$(recorded_spans "$path")" 1
 }
 

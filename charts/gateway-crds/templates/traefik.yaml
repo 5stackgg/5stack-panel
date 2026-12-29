@@ -1,4 +1,4 @@
-# Traefik's own CRDs, from the crds/ of the traefik chart 42.1.3 (Traefik v3.7.16), with
+# Traefik's own CRDs, from the CRD manifest in the Traefik v3.7.23 docs, with
 # helm.sh/resource-policy: keep. Helm never upgrades a chart's crds/, so they are
 # templates here; the traefik chart's install then finds them and skips its copies.
 ---
@@ -7,7 +7,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     helm.sh/resource-policy: keep
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   name: ingressroutes.traefik.io
 spec:
   group: traefik.io
@@ -497,7 +497,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     helm.sh/resource-policy: keep
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   name: ingressroutetcps.traefik.io
 spec:
   group: traefik.io
@@ -761,7 +761,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     helm.sh/resource-policy: keep
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   name: ingressrouteudps.traefik.io
 spec:
   group: traefik.io
@@ -878,7 +878,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     helm.sh/resource-policy: keep
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   name: middlewares.traefik.io
 spec:
   group: traefik.io
@@ -2301,7 +2301,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     helm.sh/resource-policy: keep
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   name: middlewaretcps.traefik.io
 spec:
   group: traefik.io
@@ -2391,7 +2391,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     helm.sh/resource-policy: keep
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   name: serverstransports.traefik.io
 spec:
   group: traefik.io
@@ -2440,6 +2440,12 @@ spec:
               cipherSuites:
                 description: CipherSuites defines the cipher suites to use when contacting
                   backend servers.
+                items:
+                  type: string
+                type: array
+              curvePreferences:
+                description: CurvePreferences defines the key exchanges to offer when
+                  contacting backend servers.
                 items:
                   type: string
                 type: array
@@ -2576,7 +2582,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     helm.sh/resource-policy: keep
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   name: serverstransporttcps.traefik.io
 spec:
   group: traefik.io
@@ -2663,9 +2669,29 @@ spec:
                     items:
                       type: string
                     type: array
+                  cipherSuites:
+                    description: CipherSuites defines the cipher suites to use when
+                      contacting backend servers.
+                    items:
+                      type: string
+                    type: array
+                  curvePreferences:
+                    description: CurvePreferences defines the key exchanges to offer
+                      when contacting backend servers.
+                    items:
+                      type: string
+                    type: array
                   insecureSkipVerify:
                     description: InsecureSkipVerify disables TLS certificate verification.
                     type: boolean
+                  maxVersion:
+                    description: MaxVersion defines the maximum TLS version to use
+                      when contacting backend servers.
+                    type: string
+                  minVersion:
+                    description: MinVersion defines the minimum TLS version to use
+                      when contacting backend servers.
+                    type: string
                   peerCertURI:
                     description: |-
                       MaxIdleConnsPerHost controls the maximum idle (keep-alive) to keep per-host.
@@ -2734,7 +2760,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     helm.sh/resource-policy: keep
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   name: tlsoptions.traefik.io
 spec:
   group: traefik.io
@@ -2854,7 +2880,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     helm.sh/resource-policy: keep
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   name: tlsstores.traefik.io
 spec:
   group: traefik.io
@@ -2952,7 +2978,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     helm.sh/resource-policy: keep
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   name: traefikservices.traefik.io
 spec:
   group: traefik.io

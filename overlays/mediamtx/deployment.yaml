@@ -122,8 +122,10 @@ spec:
             name: mediamtx-config
         - name: node-config
           emptyDir: {}
-        # Team voice, until the api fetches it when the map ends. Going over
-        # the limit evicts the pod and every stream with it, so it is far past
-        # what a day holds: a player is under 30 MB an hour.
+        # Team voice, until the api fetches it when the map ends. On the node's
+        # disk, because an update replaces this pod while maps are played, and a
+        # pod's own storage goes with it. mediamtx.yml deletes it after a day.
         - name: recordings
-          emptyDir: { sizeLimit: 20Gi }
+          hostPath:
+            path: /opt/5stack/voice-recordings
+            type: DirectoryOrCreate

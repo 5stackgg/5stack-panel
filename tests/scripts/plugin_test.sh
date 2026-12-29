@@ -236,6 +236,23 @@ test_a_plugin_without_gateway_routes_keeps_its_ingress_on_traefik() {
     assert_contains "$(cat "$WORK_DIR/plugin-output")" "custom/hello/k8s/overlays/http"
 }
 
+test_a_proxied_panel_is_told_an_ingress_install_needs_the_host_named() {
+    make_panel panel.example.com
+    make_plugin
+    touch "$WORK_DIR/shared-gateway"
+    run_plugin_for_real --domain hello.example.com
+    assert_contains "$(cat "$WORK_DIR/plugin-output")" "proxy_ssl_server_name on; proxy_ssl_name \$host;"
+}
+
+test_a_proxied_panel_is_told_nothing_of_the_sort_for_gateway_routes() {
+    make_panel panel.example.com
+    make_gateway_plugin
+    touch "$WORK_DIR/shared-gateway"
+    run_plugin_for_real --domain hello.example.com
+    assert_contains "$(cat "$WORK_DIR/plugin-output")" "Still to do"
+    assert_not_contains "$(cat "$WORK_DIR/plugin-output")" "proxy_ssl_server_name"
+}
+
 test_routes_that_serve_retire_the_ingress_install() {
     make_panel panel.example.com
     make_gateway_plugin

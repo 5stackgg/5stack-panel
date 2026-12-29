@@ -199,6 +199,14 @@ listeners() {
     document "$1" Gateway "$2" | awk '/^  - hostname: / { h = $3 } /^    name: / && h != "" { print $2 "=" h; h = "" }'
 }
 
+# route_hosts MANIFEST: listener=hostname for the route of each panel host.
+route_hosts() {
+    local route
+    for route in web api demos ws relay mediamtx; do
+        echo "${route/mediamtx/game-stream}=$(spec_list "$1" HTTPRoute "$route" hostnames)"
+    done
+}
+
 expect_no_console_or_search() {
     local rendered
     rendered="$(kinds_and_names "$1")"
@@ -235,14 +243,18 @@ test_every_host_keeps_its_place_in_the_listeners_certificate_and_redirect() {
     write || fail "write_overlays failed: $(cat "$WORK_DIR/output")"
     for o in vault-https local-secrets-https; do
         manifest="$(kubectl kustomize "$(overlay "$o")")" || fail "kubectl kustomize $o failed"
-        assert_eq "$(listeners "$manifest" 5stack | xargs)" "$named"
+        assert_eq "$(document "$manifest" Gateway 5stack | grep -c 'port: 8443')" 1
+        assert_eq "$(listeners "$manifest" 5stack; listeners "$manifest" 5stack-stream)" ""
+        assert_eq "$(route_hosts "$manifest" | xargs)" "$named"
         assert_eq "$(spec_list "$manifest" Certificate 5stack-ssl dnsNames | xargs)" "$hosts"
         assert_eq "$(spec_list "$manifest" HTTPRoute https-redirect hostnames | xargs)" "$hosts hls.example.gg"
     done
     for o in vault-http local-secrets-http; do
         manifest="$(kubectl kustomize "$(overlay "$o")")" || fail "kubectl kustomize $o failed"
         assert_eq "$(listeners "$manifest" 5stack | xargs)" "$named"
-        assert_eq "$(listeners "$manifest" 5stack-tls | xargs)" "$named"
+        assert_eq "$(document "$manifest" Gateway 5stack-tls | grep -c 'port: 8443')" 1
+        assert_eq "$(listeners "$manifest" 5stack-tls)" ""
+        assert_eq "$(route_hosts "$manifest" | xargs)" "$named"
     done
     manifest="$(dev_manifest)" || fail "kubectl kustomize dev failed"
     assert_eq "$(listeners "$manifest" 5stack | xargs)" \
@@ -428,7 +440,7 @@ test_the_key_is_readable_only_by_its_owner() {
 test_an_https_install_has_no_reverse_proxy_listener() {
     write || fail "write_overlays failed: $(cat "$WORK_DIR/output")"
     assert_not_contains "$(cat "$(overlay local-secrets-https)/kustomization.yaml")" "5stack-tls"
-    assert_not_contains "$(cat "$(overlay local-secrets-https)/kustomization.yaml")" "gateway-tls.yaml"
+    assert_not_contains "$(cat "$(overlay local-secrets-https)/kustomization.yaml")" "- gateway-tls.yaml"
     [ ! -e "$(overlay local-secrets-https)/reverse-proxy-tls.key" ] || fail "an https overlay got a certificate"
 }
 

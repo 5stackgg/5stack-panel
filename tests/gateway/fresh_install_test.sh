@@ -379,6 +379,14 @@ test_client_ip_reaches_the_backend() {
     expect_json '.headers["x-forwarded-proto"]' https
 }
 
+# One certificate and address for all of them, so a browser may send a request
+# for the api on the HTTP/2 connection it opened to web.
+test_a_connection_opened_to_one_host_serves_the_others() {
+    call https "$WEB" /me -H "Host: $API"
+    expect_code 200
+    expect_json .backend api
+}
+
 test_other_namespaces_attach_to_the_shared_listener() {
     deploy_stub other "80:other" "other:80"
     kubectl apply -f - >/dev/null <<'EOF'
@@ -446,8 +454,8 @@ test_the_shared_gateway_answers_on_443_as_well() {
     expect_json '.headers["x-forwarded-proto"]' http
 }
 
-# The shared listener on 443 has no hostname; the panel's own listeners carry
-# theirs, so they keep their hosts and their certificate.
+# No listener on 443 has a hostname: the panel's certificate is picked by the
+# names on it, and its hosts by its routes.
 test_panel_hosts_keep_their_certificate_beside_the_shared_listener() {
     [ "$(served_certificate "$API")" = "subject=CN=$WEB" ] || fail "$API was served $(served_certificate "$API")"
     call https "$API" /me
@@ -677,6 +685,20 @@ test_http_mode_also_answers_on_443_for_a_proxy_that_forwards_there() {
     done
 }
 
+# nginx names no host in the TLS handshake unless proxy_ssl_server_name is on,
+# and a tunnel to localhost names that, so only the Host header says which.
+test_http_mode_answers_a_proxy_whose_tls_handshake_does_not_name_the_host() {
+    local name
+    for name in "$NODE_IP" localhost.test; do
+        call https "$name" /me -H "Host: $API"
+        expect_code 200
+        expect_json .backend api
+        call https "$name" / -H "Host: $WEB"
+        expect_code 200
+        expect_json .backend web
+    done
+}
+
 # Without TRUSTED_PROXIES the sender is the visitor, whatever it says.
 test_an_unlisted_sender_cannot_name_the_visitor() {
     wait_for 200 http "$API" /me -H 'X-Forwarded-For: 203.0.113.7'
@@ -742,6 +764,7 @@ for name in \
     test_snapshot_is_rewritten_with_open_cors \
     test_http_redirects_to_https_without_a_port \
     test_client_ip_reaches_the_backend \
+    test_a_connection_opened_to_one_host_serves_the_others \
     test_other_namespaces_attach_to_the_shared_listener \
     test_the_shared_gateway_answers_on_443_as_well \
     test_panel_hosts_keep_their_certificate_beside_the_shared_listener; do
@@ -757,6 +780,7 @@ routing_layer http || exit 1
 kubectl delete httproute https-redirect -n 5stack >/dev/null
 run_test test_http_mode_serves_every_host_without_redirect
 run_test test_http_mode_also_answers_on_443_for_a_proxy_that_forwards_there
+run_test test_http_mode_answers_a_proxy_whose_tls_handshake_does_not_name_the_host
 run_test test_http_mode_shares_443_with_the_shared_gateway
 run_test test_an_upgrade_keeps_the_shared_certificate
 run_test test_an_upgrade_renews_a_shared_certificate_about_to_expire

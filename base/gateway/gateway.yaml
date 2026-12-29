@@ -1,7 +1,7 @@
 # One listener per 5Stack host, which its routes attach to by sectionName and
 # inherit the hostname from. These are the plain-HTTP listeners of a
-# REVERSE_PROXY install; overlays/http/gateway-https-patch.yaml turns them into
-# HTTPS ones. Ports are Traefik's entrypoints (charts/gateway), not the node's:
+# REVERSE_PROXY install; overlays/http/gateway-https-patch.yaml replaces them
+# with an HTTPS one. Ports are Traefik's entrypoints (charts/gateway), not the node's:
 # HTTP_PORT and HTTPS_PORT only move Traefik's host ports. The listeners for
 # every other host are on the chart's shared Gateway, traefik/traefik-gateway:
 # web (HTTP) and websecure (HTTPS on a self-signed certificate).

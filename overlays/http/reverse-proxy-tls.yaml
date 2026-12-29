@@ -8,7 +8,7 @@ secretGenerator:
     options:
       disableNameSuffixHash: true
 patches:
-  # Every route also attaches to the same-named listener of 5stack-tls.
+  # Every route also attaches to 5stack-tls.
   - target:
       group: gateway.networking.k8s.io
       kind: HTTPRoute
@@ -19,3 +19,5 @@ patches:
       - op: replace
         path: /spec/parentRefs/1/name
         value: 5stack-tls
+      - op: remove
+        path: /spec/parentRefs/1/sectionName

@@ -15,11 +15,6 @@ replacements:
         fieldPaths:
           - spec.hostnames.0
       - select:
-          kind: Gateway
-          name: 5stack
-        fieldPaths:
-          - spec.listeners.[name=web].hostname
-      - select:
           kind: Middleware
           name: mediamtx-cors
         fieldPaths:
@@ -58,11 +53,6 @@ replacements:
         fieldPaths:
           - spec.hostnames.0
       - select:
-          kind: Gateway
-          name: 5stack
-        fieldPaths:
-          - spec.listeners.[name=api].hostname
-      - select:
           kind: Certificate
           name: 5stack-ssl
         fieldPaths:
@@ -82,11 +72,6 @@ replacements:
           name: demos
         fieldPaths:
           - spec.hostnames.0
-      - select:
-          kind: Gateway
-          name: 5stack
-        fieldPaths:
-          - spec.listeners.[name=demos].hostname
       - select:
           kind: Certificate
           name: 5stack-ssl
@@ -108,11 +93,6 @@ replacements:
         fieldPaths:
           - spec.hostnames.0
       - select:
-          kind: Gateway
-          name: 5stack
-        fieldPaths:
-          - spec.listeners.[name=ws].hostname
-      - select:
           kind: Certificate
           name: 5stack-ssl
         fieldPaths:
@@ -132,11 +112,6 @@ replacements:
           name: relay
         fieldPaths:
           - spec.hostnames.0
-      - select:
-          kind: Gateway
-          name: 5stack
-        fieldPaths:
-          - spec.listeners.[name=relay].hostname
       - select:
           kind: Certificate
           name: 5stack-ssl
@@ -163,11 +138,6 @@ replacements:
         fieldPaths:
           - spec.hostnames.0
       - select:
-          kind: Gateway
-          name: 5stack
-        fieldPaths:
-          - spec.listeners.[name=game-stream].hostname
-      - select:
           kind: HTTPRoute
           name: https-redirect
         fieldPaths:
@@ -188,3 +158,18 @@ patches:
       kind: Gateway
       name: 5stack
     path: gateway-https-patch.yaml
+  - target:
+      group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: api|api-web|demos|hasura|inventory|relay|web|ws
+    patch: |-
+      - op: remove
+        path: /spec/parentRefs/0/sectionName
+  - target:
+      group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: mediamtx|snapshot
+    patch: |-
+      - op: replace
+        path: /spec/parentRefs/0/name
+        value: 5stack-stream

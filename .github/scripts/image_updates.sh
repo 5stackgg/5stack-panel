@@ -17,9 +17,8 @@ set -euo pipefail
 
 # Pins that only move by hand.
 IGNORED_PATHS=(
-    # The upstream cert-manager release file, held on 1.17: from 1.18 the
-    # HTTP-01 solver's Ingress is rejected by the older ingress-nginx some
-    # panels still run, and renewals quietly stop.
+    # The upstream cert-manager release file: its CRDs and RBAC have to move
+    # with its images.
     ':!overlays/cert-manager-crds/cert-manager.yaml'
     # The system-upgrade-controller's release assets, which
     # tests/scripts/system_upgrade_test.sh checks against their sha256.

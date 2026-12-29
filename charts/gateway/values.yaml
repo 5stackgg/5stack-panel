@@ -1,8 +1,8 @@
 traefik:
   image:
-    digest: sha256:1336e85aaed293bd63d005086e0dd013b04078b26aaeb1c18b26a2f928af7e65
+    digest: sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
   # The digest hides the version from the chart's version checks.
-  versionOverride: v3.7.16
+  versionOverride: v3.8.3
   fullnameOverride: traefik
 
   global:

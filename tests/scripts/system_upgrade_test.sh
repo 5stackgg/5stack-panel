@@ -13,7 +13,7 @@ render_base() {
 test_no_plan_ships_with_the_panel() {
     rendered="$(render_base)"
     assert_contains "$rendered" "name: plans.upgrade.cattle.io"
-    assert_contains "$rendered" "image: rancher/system-upgrade-controller:v0.20.2"
+    assert_contains "$rendered" "image: rancher/system-upgrade-controller:v0.21.1"
     if grep -q '^kind: Plan$' <<<"$rendered"; then
         fail "base renders a Plan"
     fi
@@ -68,8 +68,8 @@ test_the_api_can_repair_k3s_gateway_api_chart() {
 # and updating these sums from its sha256sum-amd64.txt.
 test_vendored_manifests_match_the_release() {
     cd "$TEST_ROOT/base/system-upgrade" || fail "no base/system-upgrade"
-    assert_eq "$(sha256sum crd.yaml | cut -d' ' -f1)" "1fb061e0d8bf9534da0145e614a9e03ca376cd5d1adcca17d13cfa12e211c48c"
-    assert_eq "$(sha256sum system-upgrade-controller.yaml | cut -d' ' -f1)" "fd474b662d1f2b74ab150d95b6482869e1fd1f27ceee54b13e94b92292097969"
+    assert_eq "$(sha256sum crd.yaml | cut -d' ' -f1)" "1393ba034e7691273fc519b721a7f72a0cdbef8c7b051c9e408be96090b8478d"
+    assert_eq "$(sha256sum system-upgrade-controller.yaml | cut -d' ' -f1)" "5b46172058b198f8297c9966aacdcd9da2604f740254f0beae74e61b1ad84eac"
 }
 
 run_tests

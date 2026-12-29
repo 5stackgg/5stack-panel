@@ -44,6 +44,13 @@ spec:
           volumeMounts:
             - { name: config, mountPath: /etc/mediamtx }
             - { name: node-config, mountPath: /config }
+        # Only root may read the voice on the node's disk, and MediaMTX leaves a
+        # player's folder behind once their recordings are gone.
+        - name: recordings
+          image: busybox:1.38@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+          command: [sh, -c, "chmod 700 /recordings && { rmdir /recordings/* 2>/dev/null || true; }"]
+          volumeMounts:
+            - { name: recordings, mountPath: /recordings }
       containers:
         - name: mediamtx
           image: bluenviron/mediamtx:1.23.0@sha256:f4834aaaae8fc4ddd120c19e2355d970a3d261202a9050c4fa69e56c55ef8b4a
@@ -122,8 +129,10 @@ spec:
             name: mediamtx-config
         - name: node-config
           emptyDir: {}
-        # Team voice, until the api fetches it when the map ends. Going over
-        # the limit evicts the pod and every stream with it, so it is far past
-        # what a day holds: a player is under 30 MB an hour.
+        # Team voice, until the api fetches it when the map ends. On the node's
+        # disk, because an update replaces this pod while maps are played, and a
+        # pod's own storage goes with it. mediamtx.yml deletes it after a day.
         - name: recordings
-          emptyDir: { sizeLimit: 20Gi }
+          hostPath:
+            path: /opt/5stack/voice-recordings
+            type: DirectoryOrCreate

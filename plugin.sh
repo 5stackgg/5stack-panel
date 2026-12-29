@@ -715,6 +715,11 @@ if [ -n "$DOMAIN" ]; then
     echo "      3. Register it in Settings → Application → Panel Plugins:"
     echo "         Turn on the Panel Plugins switch, then Add Panel Plugin,"
     echo "         paste https://$DOMAIN and press Detect."
+    if [ "$TLS_MODE" = "http" ] && [ "$USE_GATEWAY" != true ]; then
+        echo "      4. If your proxy forwards to port 443, it has to name the host, or"
+        echo "         $NAME answers 421. In nginx:"
+        echo "         proxy_ssl_server_name on; proxy_ssl_name \$host;"
+    fi
 else
     echo "      Register it in Settings → Application → Panel Plugins:"
     echo "      Turn on the Panel Plugins switch, then Add Panel Plugin and press Detect."
